@@ -96,7 +96,7 @@ class CartoesTest(IsolatedAsyncioTestCase):
         self.assertIn("Olá, <@200>! Somos 37.", str(itens))
         self.assertEqual(len(itens[3:]), 2)
         ctx = Mock(guild=self.servidor, reply=AsyncMock())
-        setup = SetupCommands(self.db, self.entrada, self.saida)
+        setup = SetupCommands(self.db, self.entrada, self.saida, None, None)
         await setup.editar_texto_boasvindas.callback(setup, ctx, texto="padrão")
         self.assertTrue(ctx.reply.await_args.kwargs["view"].has_components_v2())
         salvo = await self.db.get_settings(100)
