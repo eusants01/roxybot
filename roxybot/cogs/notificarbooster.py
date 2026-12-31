@@ -8,11 +8,12 @@ from discord.ext import commands
 
 from ..database import Database
 from ..utils.componentes import COR_ROXY, responder
-from ..utils.envio import buscar_canal
+from ..utils.envio import PASTA_BANNERS, buscar_canal
 from ..utils.paineis_booster import publicar_painel_booster
 
 log = logging.getLogger(__name__)
 CANAL_IMPULSOS_ID = 1588246830645383360
+BANNER_IMPULSO = PASTA_BANNERS / "impulso.png"
 
 
 def criar_painel_impulsos(imagem_url: str) -> discord.ui.LayoutView:
@@ -35,25 +36,37 @@ def criar_painel_impulsos(imagem_url: str) -> discord.ui.LayoutView:
 
 
 def criar_notificacao_impulso(
-    membro: discord.Member, *, teste: bool = False
+    membro: discord.Member, *, imagem_url: str | None = None, teste: bool = False
 ) -> discord.ui.LayoutView:
     """Cria o cartão V2 de um impulso real ou de um teste identificado."""
     if teste:
-        titulo = "## 🧪 Teste de impulso"
+        titulo = "## ╭・˚₊‧꒰ა 🧪 TESTE DE IMPULSO ໒꒱‧₊˚・╮"
         mensagem = (
-            f"{membro.mention} foi escolhido para conferir a notificação de Booster.\n"
-            "-# Mensagem enviada pelo comando de teste; ninguém impulsionou o servidor."
+            f"୨୧ {membro.mention}, este é o cartão de teste da Roxy!\n"
+            "-# Este aviso é um teste; nenhum impulso real foi registrado."
         )
     else:
         momento = int(membro.premium_since.timestamp()) if membro.premium_since else None
         quando = f"\n-# Registrado <t:{momento}:R>." if momento else ""
-        titulo = "## ✨ Novo impulso!"
+        titulo = "## ╭・˚₊‧꒰ა ✦ NOVO IMPULSO ✦ ໒꒱‧₊˚・╮"
         mensagem = (
-            f"{membro.mention} fortaleceu o **Connect Club**.\n"
-            f"A Roxy registrou esse apoio. Obrigado por impulsionar a comunidade! 💜{quando}"
+            f"୨୧ {membro.mention} fortaleceu o **CONNECT CLUB**!\n"
+            "╰┈➤ O clube ganhou mais brilho com o seu apoio. 💜\n"
+            "✧ A Roxy agradece por ajudar nossa comunidade a crescer!"
+            f"{quando}"
         )
 
     cartao = discord.ui.Container(accent_color=COR_ROXY)
+    if imagem_url:
+        cartao.add_item(
+            discord.ui.MediaGallery(
+                discord.MediaGalleryItem(
+                    imagem_url,
+                    description="Roxy comemora um novo impulso no Connect Club",
+                )
+            )
+        )
+        cartao.add_item(discord.ui.Separator())
     cartao.add_item(
         discord.ui.Section(
             f"{titulo}\n{mensagem}",
@@ -91,12 +104,22 @@ class NotificarBooster(commands.Cog):
         canal = await buscar_canal(membro.guild, CANAL_IMPULSOS_ID)
         if canal is None:
             return False
+        arquivo = None
+        imagem_url = None
+        if BANNER_IMPULSO.is_file():
+            arquivo = discord.File(BANNER_IMPULSO, filename=BANNER_IMPULSO.name)
+            imagem_url = f"attachment://{arquivo.filename}"
+        else:
+            log.error("Banner de impulso não encontrado: %s", BANNER_IMPULSO)
         try:
             await canal.send(
-                view=criar_notificacao_impulso(membro, teste=teste),
+                view=criar_notificacao_impulso(
+                    membro, imagem_url=imagem_url, teste=teste
+                ),
+                files=[arquivo] if arquivo is not None else [],
                 allowed_mentions=discord.AllowedMentions.none(),
             )
-        except discord.HTTPException:
+        except Exception:
             log.exception("Falha ao enviar notificação Booster no canal %s", CANAL_IMPULSOS_ID)
             return False
         return True

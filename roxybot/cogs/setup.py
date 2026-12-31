@@ -1,6 +1,5 @@
 """Comandos de configuração, personalização e teste."""
 
-import asyncio
 import logging
 import math
 
@@ -14,9 +13,7 @@ from . import notificarbooster as cog_notificarbooster
 from . import saida as cog_saida
 from . import vantagensbooster as cog_vantagensbooster
 from .boasvindas import BoasVindas
-from .notificarbooster import NotificarBooster
 from .saida import Saida
-from .vantagensbooster import VantagensBooster
 
 log = logging.getLogger(__name__)
 
@@ -29,15 +26,10 @@ class SetupCommands(commands.Cog):
         database: Database,
         boasvindas: BoasVindas,
         saida: Saida,
-        vantagens_booster: VantagensBooster,
-        notificar_booster: NotificarBooster,
     ) -> None:
         self.database = database
         self.boasvindas = boasvindas
         self.saida = saida
-        self.vantagens_booster = vantagens_booster
-        self.notificar_booster = notificar_booster
-        self._painel_lock = asyncio.Lock()
         self._comandos_por_usuario = commands.CooldownMapping.from_cooldown(
             2, 5.0, commands.BucketType.user
         )
@@ -124,24 +116,6 @@ class SetupCommands(commands.Cog):
         )
         await responder(ctx, resposta)
 
-    @commands.command(name="painel-boosters")
-    @commands.guild_only()
-    @commands.has_guild_permissions(manage_guild=True)
-    @commands.cooldown(1, 15.0, commands.BucketType.guild)
-    async def atualizar_paineis_booster(self, ctx: commands.Context) -> None:
-        """Atualiza os painéis separados de impulsos e de vantagens."""
-        async with self._painel_lock:
-            painel_impulsos = await self.notificar_booster.publicar_painel(substituir=True)
-            painel_vantagens = await self.vantagens_booster.publicar_painel(substituir=True)
-        resposta_impulsos = "atualizado" if painel_impulsos else "não consegui atualizar"
-        resposta_vantagens = "atualizado" if painel_vantagens else "não consegui atualizar"
-        await responder(
-            ctx,
-            f"**Mural de impulsos:** {resposta_impulsos}.\n"
-            f"**Painel de vantagens:** {resposta_vantagens}.",
-            titulo="Painéis de apoio",
-        )
-
     @commands.command(name="config-roxy")
     @commands.guild_only()
     @commands.has_guild_permissions(manage_guild=True)
@@ -201,7 +175,8 @@ class SetupCommands(commands.Cog):
             "`!teste-booster [@membro]` — envia um teste real ao mural de impulsos\n"
             "`!texto-boasvindas <texto>` — personaliza a mensagem\n"
             "`!texto-saida <texto>` — personaliza a mensagem\n"
-            "`!painel-boosters` — atualiza os painéis separados de apoio\n"
+            "`!painel-vantagens` — publica somente o painel de vantagens\n"
+            "`!painel-boosters` — atalho para `!painel-vantagens`\n"
             "Use `padrão` no lugar do texto para restaurar a mensagem original.\n"
             "`!config-roxy` — mostra canais e contagem registrada\n\n"
             "Placeholders: `{user}`, `{user_name}`, `{server}`, `{member_count}`.",

@@ -2,6 +2,7 @@
 
 import asyncio
 import logging
+import math
 
 import discord
 from discord.ext import commands
@@ -48,8 +49,6 @@ def criar_painel_vantagens(imagem_url: str) -> discord.ui.LayoutView:
             " <a:lucidanimed:1588288345748938935> Uso de **emojis externos**."
         )
     )
-    cartao.add_item(discord.ui.Separator())
-    
     return discord.ui.LayoutView(timeout=None).add_item(cartao)
 
 
@@ -73,6 +72,42 @@ class VantagensBooster(commands.Cog):
         if not publicado:
             log.warning("O painel de vantagens não foi publicado no canal %s", CANAL_BENEFICIOS_ID)
         return publicado
+
+    @commands.command(name="painel-vantagens", aliases=("painel-boosters",))
+    @commands.guild_only()
+    @commands.has_guild_permissions(manage_guild=True)
+    @commands.cooldown(1, 15.0, commands.BucketType.guild)
+    async def comando_painel_vantagens(self, ctx: commands.Context) -> None:
+        """Publica somente o painel de vantagens no canal configurado."""
+        publicado = await self.publicar_painel(substituir=True)
+        if publicado:
+            texto = f"Painel de vantagens atualizado somente em <#{CANAL_BENEFICIOS_ID}>."
+        else:
+            texto = (
+                "Não consegui atualizar o painel de vantagens. Confira o banner em "
+                "`assets/banners/boosters.png` e as permissões da Roxy no canal de benefícios."
+            )
+        await responder(ctx, texto, titulo="Painel de vantagens")
+
+    @comando_painel_vantagens.error
+    async def comando_painel_vantagens_error(
+        self, ctx: commands.Context, erro: commands.CommandError
+    ) -> None:
+        if isinstance(erro, commands.CommandOnCooldown):
+            segundos = max(1, math.ceil(erro.retry_after))
+            await responder(ctx, f"Aguarde **{segundos}s** antes de atualizar o painel novamente.")
+            return
+        if isinstance(erro, commands.MissingPermissions):
+            await responder(ctx, "Só alguém com **Gerenciar Servidor** pode atualizar as vantagens.")
+            return
+        if isinstance(erro, commands.NoPrivateMessage):
+            return
+        log.error(
+            "Falha no comando !painel-vantagens: %s",
+            erro,
+            exc_info=(type(erro), erro, erro.__traceback__),
+        )
+        await responder(ctx, "Ocorreu um erro ao atualizar o painel de vantagens.")
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:

@@ -46,8 +46,6 @@ class RoxyBot(commands.Bot):
                 self.database,
                 boasvindas,
                 saida,
-                vantagens_booster,
-                notificar_booster,
             )
         )
         await self.add_cog(Presenca(self))
