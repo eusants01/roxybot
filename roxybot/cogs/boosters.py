@@ -77,7 +77,6 @@ def criar_painel_beneficios(imagem_url: str) -> discord.ui.LayoutView:
     )
     cartao.add_item(discord.ui.Separator())
     cartao.add_item(
-        
         )
     return discord.ui.LayoutView(timeout=None).add_item(cartao)
 
