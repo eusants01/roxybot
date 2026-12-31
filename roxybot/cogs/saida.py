@@ -1,20 +1,34 @@
-import logging
+"""Saída: textos, banner e evento de despedida."""
 
 import discord
 from discord.ext import commands
 
 from ..database import Database
-from .mensagens import PROJECT_ROOT, enviar_mensagem_com_banner
+from ..utils.envio import PASTA_BANNERS, enviar_cartao
 
-log = logging.getLogger(__name__)
-BANNER_SAIDA = PROJECT_ROOT / "assets" / "banners" / "saida.png"
+# Placeholders: {user}, {user_name}, {server}, {member_count}
+TITULO = "ATÉ LOGO!"
+
+MENSAGEM = """\
+╭・˚₊‧꒰ა ATÉ LOGO, {user_name}! ໒꒱ ‧₊˚・╮
+
+`🌙` **{user_name} está saindo do Connect Club.**
+*Valeu por dividir conversas, calls e partidas com a gente. A sua galera fica por aqui, e a porta \
+continua aberta.*
+
+`💜` Volte quando quiser — vai ser muito bom te receber de novo!
+
+╰・˚₊‧꒰ა CONNECT! ໒꒱ ‧₊˚・╯"""
+
+RODAPE = "A porta do Connect Club fica aberta • Roxy"
+
+BANNER = PASTA_BANNERS / "saida.png"
 
 
 class Saida(commands.Cog):
-    """Registra a saída e envia a despedida ilustrada da Roxy."""
+    """Registra a saída e envia a despedida da Roxy."""
 
-    def __init__(self, bot: commands.Bot, database: Database) -> None:
-        self.bot = bot
+    def __init__(self, database: Database) -> None:
         self.database = database
 
     @commands.Cog.listener()
@@ -29,13 +43,12 @@ class Saida(commands.Cog):
 
     async def enviar(self, membro: discord.Member) -> bool:
         configuracao = await self.database.get_settings(membro.guild.id)
-        return await enviar_mensagem_com_banner(
-            self.bot,
+        return await enviar_cartao(
             membro,
             canal_id=configuracao.leave_channel_id,
-            modelo=configuracao.leave_template,
-            tipo="saída",
-            banner=BANNER_SAIDA,
-            titulo="ATÉ LOGO!",
-            rodape="A porta do Connect Club fica aberta • Roxy",
+            titulo=TITULO,
+            mensagem=configuracao.leave_template or MENSAGEM,
+            rodape=RODAPE,
+            banner=BANNER,
+            mencionar=False,
         )

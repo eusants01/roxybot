@@ -3,32 +3,6 @@ from datetime import datetime
 from sqlalchemy import BigInteger, CheckConstraint, DateTime, Index, Integer, String, Text, func
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-DEFAULT_WELCOME_TEMPLATE = (
-    "╭・˚₊‧꒰ა BEM-VINDO(A) AO CONNECT CLUB! ໒꒱ ‧₊˚・╮\n\n"
-    "`💫` **{user}, que bom ter você com a gente!**\n"
-    "*Prepare-se para conhecer pessoas, fazer novas amizades, participar de calls, jogar e trocar ideia. "
-    "Chegue junto, encontre sua galera e faça do Connect Club o seu cantinho.*\n\n"
-    "`📌` Antes de começar, passe nas regras e dê uma olhada nos canais para descobrir tudo o que está rolando por aqui.\n\n"
-    "Sinta-se em casa — a próxima boa conversa pode começar com você. 💜\n\n"
-    "╰・˚₊‧꒰ა CONNECT! ໒꒱ ‧₊˚・╯"
-)
-
-DEFAULT_LEAVE_TEMPLATE = (
-    "╭・˚₊‧꒰ა ATÉ LOGO, {user_name}! ໒꒱ ‧₊˚・╮\n\n"
-    "`🌙` **{user_name} está saindo do Connect Club.**\n"
-    "*Valeu por dividir conversas, calls e partidas com a gente. A sua galera fica por aqui, e a porta continua aberta.*\n\n"
-    "`💜` Volte quando quiser — vai ser muito bom te receber de novo!\n\n"
-    "╰・˚₊‧꒰ა CONNECT! ໒꒱ ‧₊˚・╯"
-)
-
-LEGACY_WELCOME_TEMPLATE = (
-    "✦ {user}, seja bem-vindo(a) ao **{server}**! A Roxy já separou seu lugar — "
-    "chega mais e entra na conversa. 💜"
-)
-LEGACY_LEAVE_TEMPLATE = (
-    "🌙 **{user_name}** se despediu do **{server}**. A porta continua aberta. Até logo! 💜"
-)
-
 
 class Base(DeclarativeBase):
     pass
@@ -42,8 +16,9 @@ class GuildSettings(Base):
     guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     welcome_channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     leave_channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    welcome_template: Mapped[str] = mapped_column(Text, nullable=False, default=DEFAULT_WELCOME_TEMPLATE)
-    leave_template: Mapped[str] = mapped_column(Text, nullable=False, default=DEFAULT_LEAVE_TEMPLATE)
+    # Vazio = usa a MENSAGEM padrão de cogs/boasvindas.py ou cogs/saida.py.
+    welcome_template: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    leave_template: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now()
     )

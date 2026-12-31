@@ -1,9 +1,12 @@
+"""Comandos de configuração, personalização e teste."""
+
 import logging
 
 import discord
 from discord.ext import commands
 
 from ..database import Database
+from ..utils.componentes import responder
 from .boasvindas import BoasVindas
 from .saida import Saida
 
@@ -15,12 +18,10 @@ class SetupCommands(commands.Cog):
 
     def __init__(
         self,
-        bot: commands.Bot,
         database: Database,
         boasvindas: BoasVindas,
         saida: Saida,
     ) -> None:
-        self.bot = bot
         self.database = database
         self.boasvindas = boasvindas
         self.saida = saida
@@ -32,14 +33,14 @@ class SetupCommands(commands.Cog):
         self, ctx: commands.Context, canal: discord.TextChannel
     ) -> None:
         await self.database.update_settings(ctx.guild.id, welcome_channel_id=canal.id)
-        await ctx.reply(f"Canal de boas-vindas definido para {canal.mention}.", mention_author=False)
+        await responder(ctx, f"Canal de boas-vindas definido para {canal.mention}.")
 
     @commands.command(name="configurar-saida")
     @commands.guild_only()
     @commands.has_guild_permissions(manage_guild=True)
     async def configurar_saida(self, ctx: commands.Context, canal: discord.TextChannel) -> None:
         await self.database.update_settings(ctx.guild.id, leave_channel_id=canal.id)
-        await ctx.reply(f"Canal de saída definido para {canal.mention}.", mention_author=False)
+        await responder(ctx, f"Canal de saída definido para {canal.mention}.")
 
     @commands.command(name="texto-boasvindas")
     @commands.guild_only()
@@ -57,12 +58,12 @@ class SetupCommands(commands.Cog):
         self, ctx: commands.Context, campo: str, texto: str, tipo: str
     ) -> None:
         if len(texto) > 1200:
-            await ctx.reply("O texto precisa ter no máximo 1.200 caracteres.", mention_author=False)
+            await responder(ctx, "O texto precisa ter no máximo 1.200 caracteres.")
             return
         await self.database.update_settings(ctx.guild.id, **{campo: texto})
-        await ctx.reply(
+        await responder(
+            ctx,
             f"Texto de {tipo} salvo. Placeholders: `{{user}}`, `{{user_name}}`, `{{server}}`, `{{member_count}}`.",
-            mention_author=False,
         )
 
     @commands.command(name="teste-boasvindas")
@@ -76,9 +77,9 @@ class SetupCommands(commands.Cog):
         resposta = (
             "Teste real enviado no canal de boas-vindas configurado."
             if enviado
-            else "Configure primeiro com `!configurar-boasvindas #canal`."
+            else "Não consegui enviar. Confira o canal em `!configurar-boasvindas #canal` e minhas permissões nele."
         )
-        await ctx.reply(resposta, mention_author=False)
+        await responder(ctx, resposta)
 
     @commands.command(name="teste-saida")
     @commands.guild_only()
@@ -89,9 +90,9 @@ class SetupCommands(commands.Cog):
         resposta = (
             "Teste real enviado no canal de saída configurado."
             if enviado
-            else "Configure primeiro com `!configurar-saida #canal`."
+            else "Não consegui enviar. Confira o canal em `!configurar-saida #canal` e minhas permissões nele."
         )
-        await ctx.reply(resposta, mention_author=False)
+        await responder(ctx, resposta)
 
     @commands.command(name="config-roxy")
     @commands.guild_only()
@@ -109,31 +110,30 @@ class SetupCommands(commands.Cog):
             else "não definido"
         )
         entradas, saidas = await self.database.event_counts(ctx.guild.id)
-        embed = discord.Embed(
-            title="Configuração da Roxy",
-            color=discord.Color.from_str("#B84BFF"),
+        await responder(
+            ctx,
+            f"**Boas-vindas:** {boasvindas}\n"
+            f"**Saída:** {saida}\n"
+            f"**Registros:** {entradas} entradas • {saidas} saídas",
+            titulo="Configuração da Roxy",
         )
-        embed.add_field(name="Boas-vindas", value=boasvindas, inline=True)
-        embed.add_field(name="Saída", value=saida, inline=True)
-        embed.add_field(name="Registros", value=f"{entradas} entradas • {saidas} saídas", inline=False)
-        await ctx.reply(embed=embed, mention_author=False)
 
     async def cog_command_error(
         self, ctx: commands.Context, erro: commands.CommandError
     ) -> None:
         if isinstance(erro, commands.MissingPermissions):
-            await ctx.reply(
+            await responder(
+                ctx,
                 "Só alguém com **Gerenciar Servidor** pode alterar essa configuração.",
-                mention_author=False,
             )
             return
         if isinstance(erro, commands.MissingRequiredArgument):
-            await ctx.reply("Informe o canal ou texto. Consulte `!ajuda-roxy`.", mention_author=False)
+            await responder(ctx, "Informe o canal ou texto. Consulte `!ajuda-roxy`.")
             return
         if isinstance(erro, commands.BadArgument):
-            await ctx.reply(
+            await responder(
+                ctx,
                 "Não reconheci esse canal ou membro. Mencione um canal de texto ou membro válido.",
-                mention_author=False,
             )
             return
         if isinstance(erro, commands.NoPrivateMessage):
@@ -143,13 +143,13 @@ class SetupCommands(commands.Cog):
             erro,
             exc_info=(type(erro), erro, erro.__traceback__),
         )
-        await ctx.reply("Ocorreu um erro ao salvar essa configuração. Tente novamente.", mention_author=False)
+        await responder(ctx, "Ocorreu um erro ao salvar essa configuração. Tente novamente.")
 
     @commands.command(name="ajuda-roxy")
     @commands.guild_only()
     async def ajuda_roxy(self, ctx: commands.Context) -> None:
-        embed = discord.Embed(title="Comandos da Roxy", color=discord.Color.from_str("#B84BFF"))
-        embed.description = (
+        await responder(
+            ctx,
             "`!configurar-boasvindas #canal` — escolhe o canal de entrada\n"
             "`!configurar-saida #canal` — escolhe o canal de saída\n"
             "`!teste-boasvindas [@membro]` — envia um teste real\n"
@@ -157,6 +157,6 @@ class SetupCommands(commands.Cog):
             "`!texto-boasvindas <texto>` — personaliza a mensagem\n"
             "`!texto-saida <texto>` — personaliza a mensagem\n"
             "`!config-roxy` — mostra canais e contagem registrada\n\n"
-            "Placeholders: `{user}`, `{user_name}`, `{server}`, `{member_count}`."
+            "Placeholders: `{user}`, `{user_name}`, `{server}`, `{member_count}`.",
+            titulo="Comandos da Roxy",
         )
-        await ctx.reply(embed=embed, mention_author=False)

@@ -1,0 +1,1 @@
+"""Ferramentas compartilhadas pelos cogs."""

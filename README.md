@@ -10,15 +10,19 @@ assets/banners/
   saida.png
 roxybot/
   cogs/
-    boasvindas.py   # evento de entrada e envio da mensagem de boas-vindas
-    saida.py        # evento de saída e envio da despedida
-    mensagens.py    # montagem comum de embeds, placeholders e anexos
-    setup.py        # configuração, personalização e comandos de teste
-  config.py         # variáveis de ambiente
-  database.py       # sessões e operações com o banco
-  models.py         # tabelas do PostgreSQL
-  main.py           # inicialização do bot
+    boasvindas.py     # título, mensagem, rodapé, banner e evento de entrada
+    saida.py          # título, mensagem, rodapé, banner e evento de saída
+    setup.py          # configuração, personalização e comandos de teste
+  utils/
+    componentes.py    # cartões em Componentes V2 (cor, avisos, layout)
+    envio.py          # placeholders e envio no canal configurado
+  config.py           # variáveis de ambiente
+  database.py         # sessões e operações com o banco
+  models.py           # somente as tabelas do banco
+  main.py             # inicialização do bot
 ```
+
+Todas as mensagens usam **Componentes V2** (`LayoutView`). Não use `discord.Embed` nem texto solto: para responder a um comando, chame `responder()` de `utils/componentes.py`.
 
 ## Configurar no Discord
 
@@ -36,7 +40,9 @@ Os comandos de configuração e teste pedem a permissão **Gerenciar Servidor**.
 
 ## Personalizar as mensagens
 
-Use `!texto-boasvindas <texto>` ou `!texto-saida <texto>`. Placeholders disponíveis:
+Para mudar o padrão, edite `TITULO`, `MENSAGEM` e `RODAPE` no topo de `cogs/boasvindas.py` ou `cogs/saida.py`.
+
+Para personalizar só um servidor, use `!texto-boasvindas <texto>` ou `!texto-saida <texto>`. Placeholders disponíveis:
 
 - `{user}`: menção do membro na mensagem de boas-vindas.
 - `{user_name}`: nome exibido, sem formatação de menção.
@@ -49,9 +55,9 @@ Requer Python 3.12 ou compatível.
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate
+.venv\Scripts\activate      # Windows (no Linux/macOS: source .venv/bin/activate)
 pip install -r requirements.txt
-cp .env.example .env
+copy .env.example .env      # Linux/macOS: cp
 ```
 
 Preencha `DISCORD_TOKEN` no arquivo `.env` e execute na pasta do projeto:
@@ -69,6 +75,6 @@ Na primeira inicialização, o bot cria:
 - `guild_settings`: canal de entrada, canal de saída e textos personalizáveis por servidor.
 - `member_events`: registros de entrada e saída com servidor, membro, nome exibido e horário.
 
-Se o banco ainda tiver os textos padrões anteriores, a inicialização os atualiza para as novas mensagens. Textos personalizados pelo comando `!texto-boasvindas` ou `!texto-saida` são preservados.
+Os textos padrão ficam nos cogs, não no banco: `welcome_template` e `leave_template` só guardam textos personalizados e ficam vazios no resto. Na inicialização, textos padrão gravados por versões anteriores são limpos; os personalizados são preservados.
 
 Para futuras alterações estruturais, use migrações versionadas em vez de editar o banco manualmente.

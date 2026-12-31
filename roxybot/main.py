@@ -29,11 +29,11 @@ class RoxyBot(commands.Bot):
         self.database = database
 
     async def setup_hook(self) -> None:
-        boasvindas = BoasVindas(self, self.database)
-        saida = Saida(self, self.database)
+        boasvindas = BoasVindas(self.database)
+        saida = Saida(self.database)
         await self.add_cog(boasvindas)
         await self.add_cog(saida)
-        await self.add_cog(SetupCommands(self, self.database, boasvindas, saida))
+        await self.add_cog(SetupCommands(self.database, boasvindas, saida))
 
     async def on_ready(self) -> None:
         logging.getLogger("roxybot").info("Roxy conectada como %s", self.user)

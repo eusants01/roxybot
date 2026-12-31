@@ -1,15 +1,18 @@
-from sqlalchemy import func, select, update
+from hashlib import sha256
+
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
-from .models import (
-    Base,
-    DEFAULT_LEAVE_TEMPLATE,
-    DEFAULT_WELCOME_TEMPLATE,
-    LEGACY_LEAVE_TEMPLATE,
-    LEGACY_WELCOME_TEMPLATE,
-    GuildSettings,
-    MemberEvent,
-)
+from .models import Base, GuildSettings, MemberEvent
+
+# SHA-256 dos textos padrão que versões anteriores gravavam no banco.
+# Quem ainda tem um deles volta a usar a MENSAGEM do cog; textos personalizados ficam.
+PADROES_ANTIGOS = {
+    "3eb70ab512718445d839168f3f71a3ec65b9280cdb0ce801d30380d232211c13",  # boas-vindas
+    "138d94fa561f890b3f5cd7604c7af414d036e368c20740747e766884706e73c2",  # boas-vindas, 1ª versão
+    "4629945a2342a2550d331899588f9ea378c9245f97caf0a96466fd3ccb7fb867",  # saída
+    "48d33d0ff0b391ed22a0710aaa5da4f7400b6770492c0b37f5fa6a84b8c27e9c",  # saída, 1ª versão
+}
 
 
 class Database:
@@ -23,16 +26,16 @@ class Database:
     async def initialize(self) -> None:
         async with self.engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
-            await connection.execute(
-                update(GuildSettings)
-                .where(GuildSettings.welcome_template == LEGACY_WELCOME_TEMPLATE)
-                .values(welcome_template=DEFAULT_WELCOME_TEMPLATE)
-            )
-            await connection.execute(
-                update(GuildSettings)
-                .where(GuildSettings.leave_template == LEGACY_LEAVE_TEMPLATE)
-                .values(leave_template=DEFAULT_LEAVE_TEMPLATE)
-            )
+        await self._limpar_padroes_antigos()
+
+    async def _limpar_padroes_antigos(self) -> None:
+        async with self.sessions() as session:
+            for settings in await session.scalars(select(GuildSettings)):
+                if e_padrao_antigo(settings.welcome_template):
+                    settings.welcome_template = ""
+                if e_padrao_antigo(settings.leave_template):
+                    settings.leave_template = ""
+            await session.commit()
 
     async def close(self) -> None:
         await self.engine.dispose()
@@ -86,6 +89,10 @@ class Database:
             )
             counts = dict(rows.all())
         return int(counts.get("join", 0)), int(counts.get("leave", 0))
+
+
+def e_padrao_antigo(texto: str) -> bool:
+    return sha256(texto.encode()).hexdigest() in PADROES_ANTIGOS
 
 
 def normalize_database_url(url: str) -> str:
