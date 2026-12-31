@@ -7,6 +7,8 @@ from discord.ext import commands
 
 from ..database import Database
 from ..utils.componentes import responder
+from . import boasvindas as cog_boasvindas
+from . import saida as cog_saida
 from .boasvindas import BoasVindas
 from .saida import Saida
 
@@ -99,21 +101,13 @@ class SetupCommands(commands.Cog):
     @commands.has_guild_permissions(manage_guild=True)
     async def mostrar_configuracao(self, ctx: commands.Context) -> None:
         configuracao = await self.database.get_settings(ctx.guild.id)
-        boasvindas = (
-            f"<#{configuracao.welcome_channel_id}>"
-            if configuracao.welcome_channel_id
-            else "não definido"
-        )
-        saida = (
-            f"<#{configuracao.leave_channel_id}>"
-            if configuracao.leave_channel_id
-            else "não definido"
-        )
+        canal_boasvindas = configuracao.welcome_channel_id or cog_boasvindas.CANAL_ID
+        canal_saida = configuracao.leave_channel_id or cog_saida.CANAL_ID
         entradas, saidas = await self.database.event_counts(ctx.guild.id)
         await responder(
             ctx,
-            f"**Boas-vindas:** {boasvindas}\n"
-            f"**Saída:** {saida}\n"
+            f"**Boas-vindas:** <#{canal_boasvindas}>\n"
+            f"**Saída:** <#{canal_saida}>\n"
             f"**Registros:** {entradas} entradas • {saidas} saídas",
             titulo="Configuração da Roxy",
         )

@@ -6,6 +6,9 @@ from discord.ext import commands
 from ..database import Database
 from ..utils.envio import PASTA_BANNERS, enviar_cartao
 
+# Canal padrão. O comando !configurar-boasvindas tem prioridade sobre ele.
+CANAL_ID = 1400513168673079388
+
 # Placeholders: {user}, {user_name}, {server}, {member_count}
 TITULO = "NOVA CONEXÃO DETECTADA"
 
@@ -48,7 +51,7 @@ class BoasVindas(commands.Cog):
         configuracao = await self.database.get_settings(membro.guild.id)
         return await enviar_cartao(
             membro,
-            canal_id=configuracao.welcome_channel_id,
+            canal_id=configuracao.welcome_channel_id or CANAL_ID,
             titulo=TITULO,
             mensagem=configuracao.welcome_template or MENSAGEM,
             rodape=RODAPE,

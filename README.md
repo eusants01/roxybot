@@ -28,7 +28,7 @@ Todas as mensagens usam **Componentes V2** (`LayoutView`). Não use `discord.Emb
 
 1. Ative **Server Members Intent** e **Message Content Intent** no Discord Developer Portal.
 2. Convide a Roxy com permissão para ver canais, enviar mensagens, incorporar links, anexar arquivos e ler o histórico.
-3. Configure os canais no servidor:
+3. Os canais padrão são o `CANAL_ID` de `cogs/boasvindas.py` e de `cogs/saida.py`. Para trocar pelo Discord:
    - `!configurar-boasvindas #canal`
    - `!configurar-saida #canal`
 4. Envie testes reais:
@@ -40,7 +40,7 @@ Os comandos de configuração e teste pedem a permissão **Gerenciar Servidor**.
 
 ## Personalizar as mensagens
 
-Para mudar o padrão, edite `TITULO`, `MENSAGEM` e `RODAPE` no topo de `cogs/boasvindas.py` ou `cogs/saida.py`.
+Para mudar o padrão, edite `CANAL_ID`, `TITULO`, `MENSAGEM` e `RODAPE` no topo de `cogs/boasvindas.py` ou `cogs/saida.py`.
 
 Para personalizar só um servidor, use `!texto-boasvindas <texto>` ou `!texto-saida <texto>`. Placeholders disponíveis:
 

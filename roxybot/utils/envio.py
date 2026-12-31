@@ -31,7 +31,7 @@ async def buscar_canal(
     if canal is None:
         try:
             canal = await servidor.fetch_channel(canal_id)
-        except discord.HTTPException:
+        except (discord.HTTPException, discord.InvalidData):
             log.exception("Não foi possível acessar o canal configurado (%s)", canal_id)
             return None
     if not isinstance(canal, (discord.TextChannel, discord.Thread)):
@@ -43,7 +43,7 @@ async def buscar_canal(
 async def enviar_cartao(
     membro: discord.Member,
     *,
-    canal_id: int | None,
+    canal_id: int,
     titulo: str,
     mensagem: str,
     rodape: str,
@@ -51,10 +51,6 @@ async def enviar_cartao(
     mencionar: bool,
 ) -> bool:
     """Envia o cartão no canal configurado. Retorna False se não foi possível."""
-    if canal_id is None:
-        log.info("Canal ainda não configurado no servidor %s", membro.guild.id)
-        return False
-
     canal = await buscar_canal(membro.guild, canal_id)
     if canal is None:
         return False

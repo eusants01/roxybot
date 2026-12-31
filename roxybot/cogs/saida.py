@@ -6,6 +6,9 @@ from discord.ext import commands
 from ..database import Database
 from ..utils.envio import PASTA_BANNERS, enviar_cartao
 
+# Canal padrão. O comando !configurar-saida tem prioridade sobre ele.
+CANAL_ID = 1567222080393711616
+
 # Placeholders: {user}, {user_name}, {server}, {member_count}
 TITULO = "ATÉ LOGO!"
 
@@ -45,7 +48,7 @@ class Saida(commands.Cog):
         configuracao = await self.database.get_settings(membro.guild.id)
         return await enviar_cartao(
             membro,
-            canal_id=configuracao.leave_channel_id,
+            canal_id=configuracao.leave_channel_id or CANAL_ID,
             titulo=TITULO,
             mensagem=configuracao.leave_template or MENSAGEM,
             rodape=RODAPE,
