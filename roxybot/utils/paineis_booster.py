@@ -53,7 +53,7 @@ async def publicar_painel_booster(
     arquivo = discord.File(BANNER_BOOSTERS, filename="connect-club-boosters.png")
     try:
         mensagem_nova = await canal.send(
-            view=criar_layout(arquivo.uri),
+            view=criar_layout(f"attachment://{arquivo.filename}"),
             files=[arquivo],
             allowed_mentions=discord.AllowedMentions.none(),
         )

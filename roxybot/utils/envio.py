@@ -11,7 +11,12 @@ from .componentes import COR_ROXY, criar_cartao_membro
 
 log = logging.getLogger(__name__)
 
-PASTA_BANNERS = Path(__file__).resolve().parents[1] / "assets" / "banners"
+# Mantém os banners na pasta assets da raiz do projeto, visível no Explorer
+# do VS Code e incluída pelo Dockerfile. O segundo caminho dá suporte a cópias
+# antigas que ainda guardam os arquivos dentro do pacote Python.
+PASTA_BANNERS = Path(__file__).resolve().parents[2] / "assets" / "banners"
+if not PASTA_BANNERS.is_dir():
+    PASTA_BANNERS = Path(__file__).resolve().parents[1] / "assets" / "banners"
 
 
 def preencher(modelo: str, membro: discord.Member) -> str:
@@ -67,7 +72,7 @@ async def enviar_cartao(
         titulo=titulo,
         texto=preencher(mensagem, membro),
         avatar_url=membro.display_avatar.url,
-        imagem_url=arquivos[0].uri if arquivos else None,
+        imagem_url=f"attachment://{arquivos[0].filename}" if arquivos else None,
         cor=cor,
         destaques=destaques,
     )
