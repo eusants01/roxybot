@@ -20,6 +20,8 @@ Os textos personalizados continuam valendo. Para voltar aos textos desta versão
 | Eventos | `1588279267639300108` | Apresenta a agenda com o botão **Ver eventos** nas boas-vindas. |
 | Saída | `1567222080393711616` | Mostra o banner e o nome de quem saiu, sem notificações. |
 | Call 24h | `1588289940846940270` | Entra com o microfone e o áudio desativados. |
+| Mural de impulsos | `1588246830645383360` | Recebe o banner, registra novos impulsos e recebe o comando de teste real. |
+| Benefícios Booster | `1588280258669445274` | Recebe o painel V2 de Booster e Contribuidor Premium. |
 
 Os botões abrem os canais no Discord. Para cada destaque aparecer, o canal precisa existir no servidor. Dê aos novos membros acesso aos dois canais.
 
@@ -32,37 +34,52 @@ O status do perfil alterna entre cinco frases a cada 60 segundos. A rotação co
 ## Estrutura
 
 ```text
-assets/banners/
-  boasvindas.png
-  saida.png
 roxybot/
-  cogs/
-    boasvindas.py     # saudação, banner, sorteios, eventos e entrada
-    saida.py          # despedida, banner e saída
-    presenca.py       # conexão à call e status rotativo
-    setup.py          # configuração, personalização e comandos de teste
-  utils/
-    componentes.py    # cartões em Componentes V2 (cor, avisos, layout)
-    envio.py          # placeholders e envio no canal configurado
-  config.py           # variáveis de ambiente
-  database.py         # sessões e operações com o banco
-  models.py           # somente as tabelas do banco
-  main.py             # inicialização do bot
+  .gitignore
+  .env.example
+  README.md
+  requirements.txt
+  Dockerfile
+  assets/
+    banners/
+      boasvindas.png
+      saida.png
+      boosters.png
+  roxybot/
+    cogs/
+      boasvindas.py         # saudação, sorteios e entradas
+      saida.py              # despedida e saídas
+      presenca.py           # call e status rotativo
+      vantagensbooster.py   # painel de benefícios dos dois níveis
+      notificarbooster.py   # eventos de impulso e teste real
+      setup.py              # configuração e comandos gerais
+    utils/
+      componentes.py        # cartões em Componentes V2
+      envio.py              # envio de boas-vindas e saída
+      paineis_booster.py    # publicação e atualização dos painéis
+    config.py               # variáveis de ambiente
+    database.py             # sessões e operações com o banco
+    models.py               # tabelas do banco
+    main.py                 # inicialização do bot
 ```
 
 Todas as mensagens usam **Componentes V2** (`LayoutView`). Para responder a um comando, chame `responder()` de `utils/componentes.py`.
 
+Os banners ficam em `assets/banners/`, na raiz do projeto, e aparecem diretamente no Explorer do VS Code. O código usa anexos V2 com `attachment://...` para exibir cada imagem.
+
 ## Configurar no Discord
 
 1. Ative **Server Members Intent** e **Message Content Intent** no Discord Developer Portal.
-2. Nos canais de texto, permita ver canais, enviar mensagens, incorporar links, anexar arquivos e ler o histórico. Na call, libere **Ver canal** e **Conectar**. Permita o uso de emojis externos se o emoji personalizado for de outro servidor.
+2. Nos canais de texto, permita ver canais, enviar mensagens, incorporar links, anexar arquivos e ler o histórico. Os dois canais de apoio precisam de **Anexar arquivos** para receber o banner. Na call, libere **Ver canal** e **Conectar**. Permita o uso de emojis externos se o emoji personalizado for de outro servidor.
 3. Para trocar os canais de destino, use os comandos abaixo.
    - `!configurar-boasvindas #canal`
    - `!configurar-saida #canal`
 4. Para testar, use os comandos abaixo.
    - `!teste-boasvindas`
    - `!teste-saida`
-5. Use `!config-roxy` para ver os canais e o histórico, ou `!ajuda-roxy` para consultar os comandos.
+   - `!teste-booster [@membro]` — publica uma notificação de teste no mural, marcada claramente como teste.
+5. Na primeira inicialização, a Roxy publica o banner nos dois canais de apoio. Use `!painel-boosters` com **Gerenciar Servidor** para substituir e atualizar os dois painéis.
+6. Novos impulsos são registrados automaticamente no mural. `!config-roxy` mostra os canais e `!ajuda-roxy` lista os comandos.
 
 Os comandos de configuração e teste pedem a permissão **Gerenciar Servidor**. O prefixo padrão é `!` e pode ser alterado por `COMMAND_PREFIX`.
 
@@ -100,10 +117,13 @@ O `.env` está no `.gitignore` e não deve ser enviado ao GitHub. No Railway, ca
 
 ## Banco de dados
 
-Na primeira inicialização, o bot cria duas tabelas.
+Na primeira inicialização, o bot cria as tabelas necessárias no banco.
 
 - `guild_settings`: canal de entrada, canal de saída e textos personalizáveis por servidor.
 - `member_events`: registros de entrada e saída com servidor, membro, nome exibido e horário.
+- `panel_publications`: IDs das mensagens fixas de apoio, para impedir que os painéis se repitam após reinícios.
+
+Os módulos de Booster ficam separados: `vantagensbooster.py` monta o painel de vantagens; `notificarbooster.py` registra impulsos e envia `!teste-booster`.
 
 Os textos padrão ficam nos cogs. Os campos `welcome_template` e `leave_template` guardam as personalizações por servidor. Na inicialização, o bot limpa os textos padrão de versões anteriores e preserva os personalizados.
 
