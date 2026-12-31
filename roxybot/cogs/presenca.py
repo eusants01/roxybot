@@ -12,7 +12,7 @@ CANAL_VOZ_ID = 1588289940846940270
 INTERVALO_VOZ = 30  # segundos
 INTERVALO_STATUS = 60  # segundos
 FRASES = (
-    "<a:emoji_1432:1588288343521763451> Boas-vindas ao Connect Club!",
+    "🍷 Boas-vindas ao Connect Club!",
     "🎧 Bora de call?",
     "🎁 Já conferiu os sorteios?",
     "🎮 Quem topa mais uma partida?",
