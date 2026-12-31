@@ -7,6 +7,7 @@ import discord
 from ..cogs import boasvindas, notificarbooster, presenca, saida, vantagensbooster
 
 MAX_EMOJIS = 60
+MAX_FIGURINHAS = 30
 
 
 def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]]) -> str:
@@ -37,6 +38,9 @@ def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]]) -> str:
     emojis = [str(emoji) for emoji in servidor.emojis if emoji.available][:MAX_EMOJIS]
     if emojis:
         partes.append("# EMOJIS DO SERVIDOR\n" + " ".join(emojis))
+    figurinhas = [figurinha.name for figurinha in servidor.stickers if figurinha.available][:MAX_FIGURINHAS]
+    if figurinhas:
+        partes.append("# FIGURINHAS DO SERVIDOR\n" + ", ".join(figurinhas))
     return "\n\n".join(partes)
 
 

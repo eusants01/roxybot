@@ -14,7 +14,7 @@ from discord.ext import commands, tasks
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..database import Database
-from ..ia import conhecimento
+from ..ia import conhecimento, sotaques
 from ..ia.cerebro import MODELO, MODELO_FORTE, Cerebro
 from ..ia.ferramentas import FERRAMENTAS, FUSO, Ferramentas
 from ..ia.memoria import Gasto, Memoria, Vinculo
@@ -57,7 +57,7 @@ DIFICIL = re.compile(
     r"pens[ae] (?:bem|direito|melhor)|com calma|capricha\w*|passo a passo|estrat[eé]gia|planejamento)\b",
     re.IGNORECASE,
 )
-MARCACAO = re.compile(r"^[ \t]*\[(vinculo|reagir|silencio)\b([^\]\n]*)\][ \t]*$", re.IGNORECASE | re.MULTILINE)
+MARCACAO = re.compile(r"^[ \t]*\[(vinculo|reagir|figurinha|silencio)\b([^\]\n]*)\][ \t]*$", re.IGNORECASE | re.MULTILINE)
 
 RESUMIR = """\
 Você organiza a memória da Roxy, personagem de IA de um servidor do Discord. Leia a conversa e devolva:
@@ -194,13 +194,15 @@ class Conversa(commands.Cog):
         pergunta = "\n".join(filter(None, map(texto_da_mensagem, grupo)))[:MAX_PERGUNTA]
         vinculo = await self.memoria.vinculo(servidor.id, pessoa.id)
         gasto = Gasto(respostas=1)
+        ferramentas = Ferramentas(mensagem, self.memoria, self.database, pessoa.id in CHEFES)
+        inicio = time.monotonic()
         try:
             async with mensagem.channel.typing():
                 resposta = await self.cerebro.conversar(
                     fixo=PERSONALIDADE + "\n" + conhecimento.montar(servidor, await self.memoria.fatos(servidor.id, None)),
                     entrada=await self._entrada(grupo, pergunta, vinculo, chamada),
                     ferramentas=FERRAMENTAS,
-                    executar=Ferramentas(mensagem, self.memoria, self.database, pessoa.id in CHEFES).executar,
+                    executar=ferramentas.executar,
                     forte=DIFICIL.search(pergunta) is not None,
                     economizar=gasto_hoje >= self.orcamento * ECONOMIZAR_EM,
                     gasto=gasto,
@@ -217,6 +219,10 @@ class Conversa(commands.Cog):
         finally:
             await self._registrar(dia, gasto)
 
+        log.info(
+            "Respondi em %.1f s com %s: %s tokens de entrada (%s do cache), %s de saída, US$ %.4f.",
+            time.monotonic() - inicio, resposta.modelo, gasto.entrada, gasto.cache, gasto.saida, gasto.custo,
+        )
         texto, marcas = separar_marcacoes(resposta.texto)
         if "silencio" in marcas and not chamada:
             return
@@ -224,12 +230,13 @@ class Conversa(commands.Cog):
             texto += "\n-# Ficou gigante e eu parei aqui. Fala “continua” que eu sigo."
         if resposta.fontes:
             texto += "\n-# Fontes: " + " • ".join(f"<{url}>" for url in resposta.fontes[:3])
-        if not texto and "reagir" not in marcas:
+        if not texto and not marcas.keys() & {"reagir", "figurinha"}:
             texto = random.choice(FALHOU)
 
         await self._reagir(mensagem, marcas.get("reagir", ""))
         if texto:
-            await self._enviar(mensagem, texto)
+            await self._enviar(mensagem, texto, notificar=self._quem_notificar(grupo, ferramentas))
+        await self._mandar_figurinha(mensagem, marcas.get("figurinha", ""))
         self.papos[(mensagem.channel.id, pessoa.id)] = time.monotonic() + CONTINUAR_PAPO
         await self._aprender_com(mensagem, pergunta, texto, marcas.get("vinculo", ""), vinculo)
 
@@ -244,7 +251,8 @@ class Conversa(commands.Cog):
         for fala in falas:
             entrada.append({"role": "user", "content": f"{fala.nome}: {fala.pergunta}"})
             entrada.append({"role": "assistant", "content": fala.resposta or "(reagiu com um emoji)"})
-        entrada.append({"role": "developer", "content": self._nota_tecnica(mensagem, vinculo, chamada)})
+        ajustes = await self.memoria.ajustes(mensagem.guild.id)
+        entrada.append({"role": "developer", "content": self._nota_tecnica(mensagem, vinculo, chamada, ajustes)})
 
         citada = await _mensagem_citada(mensagem)
         contexto = await self._contexto(mensagem, pergunta, citada, vinculo)
@@ -253,7 +261,9 @@ class Conversa(commands.Cog):
         entrada.append({"role": "user", "content": partes})
         return entrada
 
-    def _nota_tecnica(self, mensagem: discord.Message, vinculo: Vinculo, chamada: bool) -> str:
+    def _nota_tecnica(
+        self, mensagem: discord.Message, vinculo: Vinculo, chamada: bool, ajustes: dict[str, str]
+    ) -> str:
         """Fatos conferidos pelo código. É a única fonte de identidade em que ela pode confiar."""
         agora = datetime.now(FUSO)
         semana = ("segunda", "terça", "quarta", "quinta", "sexta", "sábado", "domingo")[agora.weekday()]
@@ -264,6 +274,7 @@ class Conversa(commands.Cog):
             f"Carinho: {vinculo.carinho} de 5. Rancor: {vinculo.rancor} de 5."
             + (f" Motivo do rancor: {vinculo.motivo}." if vinculo.motivo else ""),
             humor_do_dia(agora),
+            sotaques.instrucao(*sotaque_atual(ajustes, agora)),
         ]
         if not chamada:
             linhas.append("Isto é continuação de papo: a pessoa não te chamou pelo nome. Se não for com você, use [silencio].")
@@ -292,7 +303,21 @@ class Conversa(commands.Cog):
         corpo = re.sub(r"</?contexto>", "", "\n\n".join(partes), flags=re.IGNORECASE)
         return f"<contexto>\n{corpo}\n</contexto>\n\n"
 
-    async def _enviar(self, mensagem: discord.Message, texto: str) -> None:
+    def _quem_notificar(self, grupo: list[discord.Message], ferramentas: Ferramentas) -> discord.AllowedMentions:
+        """Só notifica quem a ferramenta liberou ou quem a própria pessoa já tinha mencionado."""
+        pessoas = ferramentas.pessoas_liberadas | {
+            membro.id for mensagem in grupo for membro in mensagem.mentions if membro != self.bot.user
+        }
+        return discord.AllowedMentions(
+            everyone=False,
+            users=[discord.Object(id_) for id_ in pessoas] or False,
+            roles=[discord.Object(id_) for id_ in ferramentas.cargos_liberados] or False,
+            replied_user=False,
+        )
+
+    async def _enviar(
+        self, mensagem: discord.Message, texto: str, *, notificar: discord.AllowedMentions | None = None
+    ) -> None:
         """Texto simples em Componentes V2, sem cartão, para parecer conversa."""
         for posicao, parte in enumerate(dividir(texto)):
             opcoes = {}
@@ -301,7 +326,7 @@ class Conversa(commands.Cog):
             try:
                 await mensagem.channel.send(
                     view=discord.ui.LayoutView(timeout=None).add_item(discord.ui.TextDisplay(parte)),
-                    allowed_mentions=discord.AllowedMentions.none(),
+                    allowed_mentions=notificar or discord.AllowedMentions.none(),
                     **opcoes,
                 )
             except discord.HTTPException:
@@ -315,6 +340,15 @@ class Conversa(commands.Cog):
                 await mensagem.add_reaction(emoji)
             except (discord.HTTPException, TypeError):
                 log.info("Não consegui reagir com %r", emoji)
+
+    @staticmethod
+    async def _mandar_figurinha(mensagem: discord.Message, nome: str) -> None:
+        figurinha = discord.utils.get(mensagem.guild.stickers, name=nome) if nome else None
+        if figurinha is not None:
+            try:
+                await mensagem.channel.send(stickers=[figurinha])
+            except discord.HTTPException:
+                log.info("Não consegui mandar a figurinha %r", nome)
 
     async def _aprender_com(
         self, mensagem: discord.Message, pergunta: str, resposta: str, marca: str, vinculo: Vinculo
@@ -354,7 +388,7 @@ class Conversa(commands.Cog):
         for lembrete in await self.memoria.lembretes_vencidos():
             canal = self.bot.get_channel(lembrete.channel_id)
             if canal is not None:
-                aviso = f"⏰ <@{lembrete.user_id}>, você pediu e eu lembrei (diferente de certas pessoas): **{lembrete.texto}**"
+                aviso = f"⏰ <@{lembrete.user_id}>, chegou a hora: **{lembrete.texto}**\n-# Depois não venha dizer que eu não avisei."
                 try:
                     await canal.send(
                         view=discord.ui.LayoutView(timeout=None).add_item(discord.ui.TextDisplay(aviso)),
@@ -420,6 +454,34 @@ class Conversa(commands.Cog):
             titulo="Cérebro da Roxy",
         )
 
+    @commands.command(name="sotaque")
+    async def sotaque(self, ctx: commands.Context, *, pedido: str = "") -> None:
+        """Mostra os sotaques. Os chefes podem trocar: `!sotaque baiano forte`."""
+        ajustes = await self.memoria.ajustes(ctx.guild.id)
+        if pedido:
+            e_chefe(ctx)
+            partes = pedido.split()
+            intensidade = sotaques.achar_intensidade(partes[-1]) if len(partes) > 1 else None
+            escolha = sotaques.achar(" ".join(partes[:-1] if intensidade else partes))
+            if escolha is None:
+                await responder(ctx, f"Esse eu não conheço. Veja a lista em `{ctx.clean_prefix}sotaque`.")
+                return
+            ajustes |= {"sotaque": escolha, "intensidade": intensidade or ajustes.get("intensidade", "medio")}
+            await self.memoria.ajustar(ctx.guild.id, sotaque=ajustes["sotaque"], intensidade=ajustes["intensidade"])
+        atual, intensidade = sotaque_atual(ajustes, datetime.now(FUSO))
+        nome = sotaques.SOTAQUES[atual].nome if atual in sotaques.SOTAQUES else "Nenhum"
+        surpresa = ajustes.get("sotaque", sotaques.PADRAO) == sotaques.SURPRESA
+        lista = " • ".join(sotaque.nome for sotaque in sotaques.SOTAQUES.values())
+        await responder(
+            ctx,
+            f"**Agora:** {nome}, intensidade {intensidade}{' (surpresa do dia)' if surpresa else ''}\n"
+            + (f"*{sotaques.SOTAQUES[atual].exemplo}*\n" if atual in sotaques.SOTAQUES else "")
+            + f"\n{lista}\n\n"
+            f"-# Sants e Queiroz trocam com `{ctx.clean_prefix}sotaque baiano forte`. `surpresa` sorteia um por dia e "
+            "`neutro` tira. Intensidades: leve, medio e forte.",
+            titulo="Sotaques da Roxy",
+        )
+
     @commands.command(name="memorias")
     async def memorias(self, ctx: commands.Context, acao: str = "") -> None:
         """O que ela guarda de quem pergunta. Aceita `apagar`, `ligar` e `desligar`."""
@@ -466,6 +528,12 @@ class Conversa(commands.Cog):
             lista or "Ninguém me ensinou nada do servidor ainda. Sants ou Queiroz, é só falar: “Roxy, aprende que...”.",
             titulo="O que me ensinaram",
         )
+
+
+def sotaque_atual(ajustes: dict[str, str], agora: datetime) -> tuple[str, str]:
+    """(sotaque que vale hoje, intensidade)."""
+    escolha = ajustes.get("sotaque", sotaques.PADRAO)
+    return sotaques.do_dia(escolha, agora.date()), ajustes.get("intensidade", "medio")
 
 
 def separar_marcacoes(texto: str) -> tuple[str, dict[str, str]]:

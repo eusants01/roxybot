@@ -31,6 +31,14 @@ class ComandosTest(ServidorTest):
         self.salvas.clear()
         self.assertEqual((await self.usar("!painel-vantagens"))[0][0], "envia")
 
+    async def test_mural_apagado_nao_volta_sozinho(self):
+        cog = self.bot.get_cog("NotificarBooster")
+        await cog.on_ready()
+        self.assertEqual([canal for _, canal, _, _ in self.enviadas], [IMPULSOS])
+        self.salvas.clear()
+        await cog.on_ready()
+        self.assertEqual(len(self.enviadas), 1)
+
     async def test_impulso_avisa_uma_vez_com_banner(self):
         antes = self.membro(7, "Bia")
         depois = self.membro(7, "Bia", "2026-12-31T00:00:00+00:00")

@@ -5,7 +5,7 @@ import json
 import time
 from datetime import datetime
 from unittest import TestCase
-from unittest.mock import AsyncMock, patch
+from unittest.mock import AsyncMock, Mock, patch
 
 import discord
 import httpx2 as httpx
@@ -14,9 +14,11 @@ from openai import AsyncOpenAI
 from sqlalchemy import update
 
 from roxybot.cogs import conversa
+from roxybot.ia import sotaques
 from roxybot.ia.cerebro import MODELO, MODELO_FORTE, MODELO_LEVE
 from roxybot.ia.memoria import DIA, Gasto, e_privado
 from roxybot.models import IAPessoa
+from roxybot.utils.membros import achar_membros
 from roxybot.utils.texto import dividir
 
 USO = {
@@ -181,7 +183,7 @@ class ConversaTest(ServidorTest):
     async def test_lembrete_e_entregue_com_mencao(self):
         pedir = [chamada("criar_lembrete", texto="postar o sorteio", em_minutos=5, quando=None)]
         await self.falar("Roxy, me lembra em 5 min", pedir, "Marcado.")
-        self.assertIn("Lembrete criado", self.pedidos[1]["input"][-1]["output"])
+        self.assertIn("Lembrete para Sants criado", self.pedidos[1]["input"][-1]["output"])
         await self.cog._entregar_lembretes()
         self.enviadas.clear()
         with patch("roxybot.ia.memoria.time.time", return_value=time.time() + 600):
@@ -217,7 +219,7 @@ class ConversaTest(ServidorTest):
             self.assertEqual(await self.memoria.para_resumir(), [])
 
     async def test_ver_servidor_responde_todo_assunto(self):
-        for assunto in ("geral", "canais", "cargos", "boosters", "eventos", "movimento", "membro"):
+        for assunto in ("geral", "canais", "cargos", "boosters", "eventos", "calls", "movimento", "membro"):
             with self.subTest(assunto):
                 pedir = [chamada("ver_servidor", assunto=assunto, membro="bia")]
                 await self.falar("Roxy, como tá o servidor?", pedir, "Tá bem.")
@@ -244,6 +246,83 @@ class ConversaTest(ServidorTest):
         await asyncio.gather(*tarefas)
         self.assertEqual(len(self.pedidos), 1)
         self.assertIn("Roxy, vc\nroxy viu o jogo?", str(self.pedidos[0]["input"][-1]["content"][0]["text"]))
+
+
+    async def test_menciona_so_quem_foi_pedido(self):
+        pedir = [chamada("mencionar", pessoas=["bia"], cargos=[])]
+        await self.falar("Roxy, chama a Bia aqui", pedir, "<@8>, tão te chamando, larga o <@6>!", autor=self.gerente)
+        self.assertIn("escreva <@8>", self.pedidos[1]["input"][-1]["output"])
+        permitido = self.enviadas[0][2]["allowed_mentions"]
+        self.assertEqual((permitido["users"], permitido["parse"]), ([8], []))
+        # Sem a ferramenta, o código aparece na mensagem mas não notifica ninguém.
+        await self.falar("Roxy, oi", "Fala com <@8> e @everyone")
+        self.assertNotIn("users", self.enviadas[0][2]["allowed_mentions"])
+        await self.falar("Roxy, me marca", [chamada("mencionar", pessoas=["eu"], cargos=[])], "Tó.")
+        self.assertEqual(self.enviadas[0][2]["allowed_mentions"]["users"], [conversa.CRIADOR_ID])
+
+    async def test_mencao_com_duvida_ou_exagero(self):
+        for id_, nome in ((20, "Lucas A"), (21, "Lucas B"), *((30 + i, f"Pessoa{i}") for i in range(7))):
+            self.membro(id_, nome)
+        await self.falar("Roxy, chama o Lucas", [chamada("mencionar", pessoas=["Lucas"], cargos=[])], "Qual?")
+        self.assertIn("mais de uma pessoa", self.pedidos[1]["input"][-1]["output"])
+        todos = [chamada("mencionar", pessoas=[f"Pessoa{i}" for i in range(7)], cargos=[])]
+        await self.falar("Roxy, chama geral", todos, "Aí.")
+        self.assertEqual(len(self.enviadas[0][2]["allowed_mentions"]["users"]), 5)
+        cargo = [chamada("mencionar", pessoas=[], cargos=["Equipe"])]
+        await self.falar("Roxy, chama a equipe", cargo, "Não rola.", autor=self.gerente)
+        self.assertIn("só Sants e Queiroz", self.pedidos[1]["input"][-1]["output"])
+
+    async def test_sotaque_troca_so_com_os_chefes(self):
+        await self.falar("Roxy, oi", "Oi.")
+        self.assertIn("SOTAQUE DE AGORA", self.nota())
+        trocar = [chamada("mudar_sotaque", sotaque="baiano", intensidade="forte")]
+        await self.falar("Roxy, fala baiano", trocar, "Quem é você?", autor=self.gerente)
+        self.assertIn("Recusado", self.pedidos[1]["input"][-1]["output"])
+        await self.falar("Roxy, fala baiano", trocar, "Oxe!")
+        await self.falar("Roxy, oi", "Colé!", autor=self.gerente)
+        self.assertIn("Baiano", self.nota())
+        self.assertIn("Carregado", self.nota())
+        self.assertIn("Isso é só com", str((await self.usar("!sotaque mineiro", self.gerente, canal=GERENCIA))[0][2]))
+        self.assertIn("Gaúcho, intensidade leve", str((await self.usar("!sotaque gaúcho leve", canal=GERENCIA))[0][2]))
+        self.assertIn("Sul-mato", str((await self.usar("!sotaque mato grosso do sul", canal=GERENCIA))[0][2]))
+        self.assertIn("não conheço", str((await self.usar("!sotaque klingon", canal=GERENCIA))[0][2]))
+        await self.usar("!sotaque normal", canal=GERENCIA)
+        await self.falar("Roxy, oi", "Oi.")
+        self.assertIn("Sotaque: nenhum", self.nota())
+
+    async def test_sorteio_e_de_verdade(self):
+        pedir = [chamada("sortear", entre="opcoes", opcoes=["cara", "coroa"], cargo=None, quantidade=1)]
+        saidas = set()
+        for _ in range(40):
+            await self.falar("Roxy, cara ou coroa?", pedir, "Tcharam.")
+            saidas.add(self.pedidos[1]["input"][-1]["output"])
+        self.assertEqual(len(saidas), 2)
+        for entre in ("membros", "boosters", "call", "cargo"):
+            pedir = [chamada("sortear", entre=entre, opcoes=[], cargo="x", quantidade=2)]
+            await self.falar("Roxy, sorteia", pedir, "Foi.")
+            self.assertNotIn("Falhou", self.pedidos[1]["input"][-1]["output"])
+
+    async def test_lembrete_para_outra_pessoa(self):
+        pedir = [chamada("criar_lembrete", texto="abrir a call", para="Bia", em_minutos=5, quando=None)]
+        await self.falar("Roxy, lembra a Bia de abrir a call", pedir, "Marcado.")
+        with patch("roxybot.ia.memoria.time.time", return_value=time.time() + 600):
+            self.assertEqual([item.user_id for item in await self.memoria.lembretes_vencidos()], [8])
+
+
+class NomesTest(TestCase):
+    def test_reconhece_nomes_enfeitados_e_com_erro(self):
+        pessoas = {"✦ 𝓑𝓲𝓪 ✦": "bia", "Queiroz": "queiros", "João Pedro": "joao", "Mariana": "marian"}
+        membros = [Mock(display_name=nome, global_name=None) for nome in pessoas]
+        for membro in membros:
+            membro.name = "x"
+        servidor = Mock(members=membros)
+        for membro, busca in zip(membros, pessoas.values(), strict=True):
+            self.assertEqual(achar_membros(servidor, busca), [membro], busca)
+        self.assertEqual(achar_membros(servidor, "ana"), [])
+
+    def test_todo_estado_tem_sotaque(self):
+        siglas = "ac al ap am ba ce df es go ma mt ms mg pa pb pr pe pi rj rn rs ro rr sc sp se to".split()
+        self.assertEqual(len({sotaques.achar(sigla) for sigla in siglas} - {None}), 27)
 
 
 class TextoTest(TestCase):

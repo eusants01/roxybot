@@ -110,7 +110,7 @@ class NotificarBooster(commands.Cog):
 
     @commands.Cog.listener()
     async def on_ready(self) -> None:
-        """Publica o cabeçalho do mural se ele ainda não existir."""
+        """Publica o cabeçalho do mural uma única vez. Se alguém apagar, ele não volta."""
         canal = self.bot.get_channel(CANAL_IMPULSOS_ID)
         if not isinstance(canal, discord.TextChannel):
             log.error("Mural de impulsos (%s) indisponível. Confira o ID e o acesso.", CANAL_IMPULSOS_ID)

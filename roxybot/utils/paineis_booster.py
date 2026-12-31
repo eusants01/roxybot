@@ -23,8 +23,8 @@ async def publicar_painel(
 ) -> bool:
     """Publica o painel ou reaproveita o que já existe no canal.
 
-    Com `atualizar=True`, edita a mensagem existente. Com `False`, só publica se
-    ela ainda não existir.
+    Com `atualizar=True`, edita a mensagem existente ou publica outra se ela foi
+    apagada. Com `False`, publica só na primeira vez: se alguém apagar, não volta.
     """
     if not BANNER_BOOSTERS.is_file():
         log.error("Banner Booster não encontrado: %s", BANNER_BOOSTERS)
@@ -45,6 +45,8 @@ async def publicar_painel(
                     )
                 return True
             except discord.NotFound:
+                if not atualizar:
+                    return True
                 log.info("O painel do canal %s foi apagado. Vou publicar outro.", canal.id)
 
         nova = await canal.send(

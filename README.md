@@ -60,12 +60,14 @@ roxybot/
       personalidade.py      # quem ela é, como fala e seus limites
       conhecimento.py       # o que ela sabe do servidor
       ferramentas.py        # o que ela consegue fazer na conversa
+      sotaques.py           # sotaques de todos os estados e de Portugal
       memoria.py            # lembranças, rancor, resumos, lembretes e gastos
       cerebro.py            # OpenAI: modelos, cache, custo e falhas
     utils/
       componentes.py        # cartões em Componentes V2
       envio.py              # envio de boas-vindas e saída
       texto.py              # leitura e divisão de mensagens
+      membros.py            # acha pessoas e cargos pelo nome
       paineis_booster.py    # banner Booster e publicação dos painéis
     config.py               # variáveis de ambiente
     database.py             # sessões e operações com o banco
@@ -91,6 +93,10 @@ A Roxy responde no canal da gerência quando alguém diz o nome dela, a menciona
 | Para | Faça |
 | --- | --- |
 | Ensinar algo do servidor | Sants ou Queiroz: “Roxy, aprende que o evento é toda sexta às 20h” |
+| Mencionar alguém | “Roxy, chama a Bia pra ver isso” (até 5 pessoas; cargos, só Sants e Queiroz) |
+| Sortear | “Roxy, sorteia 2 boosters”, “sorteia quem tá na call”, “cara ou coroa?” |
+| Lembrar alguém | “Roxy, lembra o Pedro de abrir a call às 20h” |
+| Trocar o sotaque | Sants ou Queiroz: “Roxy, fala baiano” ou `!sotaque baiano forte`. Também: `surpresa` (um por dia, o padrão) e `neutro` |
 | Ver ou apagar ensinamentos | `!ensinamentos` ou `!ensinamentos apagar número` |
 | Ver estado, gasto e última falha | `!roxy-ia` |
 | Ligar ou desligar a conversa | Sants ou Queiroz: `!roxy-ia ligar` ou `!roxy-ia desligar` |
@@ -111,7 +117,7 @@ Vão para a OpenAI as mensagens dirigidas a ela, os anexos delas, a mensagem res
    - `!teste-boasvindas`
    - `!teste-saida`
    - `!teste-booster [@membro]` — publica uma notificação de teste no mural, marcada claramente como teste.
-5. Use `!painel-vantagens` para enviar ou atualizar o painel de vantagens. O comando tem intervalo de 15 segundos. O cabeçalho do mural de impulsos é publicado sozinho na primeira inicialização.
+5. Use `!painel-vantagens` para enviar ou atualizar o painel de vantagens. O comando tem intervalo de 15 segundos. O cabeçalho do mural de impulsos é publicado uma única vez; se alguém apagar, ele não volta.
 6. Novos impulsos são registrados automaticamente no mural. `!config-roxy` mostra os canais e `!ajuda-roxy` lista os comandos.
 
 Os comandos de configuração e teste pedem a permissão **Gerenciar Servidor**. O prefixo padrão é `!` e pode ser alterado por `COMMAND_PREFIX`.

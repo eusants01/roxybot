@@ -1,9 +1,10 @@
 """O que a Roxy consegue fazer durante a conversa. O modelo pede; este código confere e executa."""
 
 import logging
+import secrets
 import time
 from collections.abc import Awaitable, Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -11,11 +12,17 @@ import discord
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..database import Database
+from ..utils.membros import achar_cargo, achar_membros, simplificar
 from ..utils.texto import nome_limpo, texto_da_mensagem
+from . import sotaques
 from .memoria import DIA, Memoria
 
 log = logging.getLogger(__name__)
 FUSO = ZoneInfo("America/Sao_Paulo")
+
+# Teto por resposta, para ninguém usar a Roxy para encher o canal de notificações.
+MAX_MENCOES = 5
+MAX_SORTEADOS = 10
 
 BUSCA_WEB = {
     "type": "web_search",
@@ -74,9 +81,38 @@ FERRAMENTAS = [
         numero=_campo("integer", "Número do ensinamento."),
     ),
     _ferramenta(
+        "mencionar",
+        "Prepara a menção que notifica alguém. Use sempre que pedirem para mencionar, marcar, chamar, avisar ou pingar. "
+        "Devolve o código <@ID> para você escrever na resposta. Cargos só funcionam se Sants ou Queiroz pedirem.",
+        pessoas=_campo(
+            "array", "Nomes, apelidos ou IDs. 'eu' é quem está falando. Vazio se for só cargo.", items={"type": "string"}
+        ),
+        cargos=_campo("array", "Nomes de cargos. Normalmente vazio.", items={"type": "string"}),
+    ),
+    _ferramenta(
+        "mudar_sotaque",
+        "Troca o seu sotaque de vez. Só Sants e Queiroz podem pedir.",
+        sotaque=_campo(
+            "string",
+            "neutro tira o sotaque; surpresa sorteia um por dia.",
+            enum=[sotaques.NEUTRO, sotaques.SURPRESA, *sotaques.SOTAQUES],
+        ),
+        intensidade=_campo("string", "Padrão medio.", enum=list(sotaques.INTENSIDADES)),
+    ),
+    _ferramenta(
+        "sortear",
+        "Sorteio aleatório de verdade. opcoes: sorteia entre a lista enviada (serve para dado e cara ou coroa). Os outros "
+        "sorteiam pessoas, sem bots: membros do servidor, boosters, quem está em call agora ou quem tem um cargo.",
+        entre=_campo("string", "De onde sortear.", enum=["opcoes", "membros", "boosters", "call", "cargo"]),
+        opcoes=_campo("array", "Só para opcoes; senão, vazio.", items={"type": "string"}),
+        cargo=_campo(["string", "null"], "Nome do cargo, só para cargo."),
+        quantidade=_campo("integer", "Quantos sair, de 1 a 10. Padrão 1."),
+    ),
+    _ferramenta(
         "criar_lembrete",
-        "Agenda um aviso neste canal para quem está falando. Preencha em_minutos OU quando, e null no outro.",
-        texto=_campo("string", "Do que a pessoa quer ser lembrada, em até 200 caracteres."),
+        "Agenda um aviso neste canal, que menciona a pessoa na hora. Preencha em_minutos OU quando, e null no outro.",
+        texto=_campo("string", "Do que lembrar, em até 200 caracteres."),
+        para=_campo(["string", "null"], "Nome de quem deve ser avisado, ou null se for quem está falando."),
         em_minutos=_campo(["integer", "null"], "Para pedidos como 'daqui a 20 minutos'."),
         quando=_campo(["string", "null"], "Data e hora de Brasília, AAAA-MM-DDTHH:MM."),
     ),
@@ -91,12 +127,12 @@ FERRAMENTAS = [
     _ferramenta(
         "ver_servidor",
         "Consulta dados atuais do servidor. geral: membros, impulsos e idade. canais: lista por categoria. cargos: cargos e "
-        "quantas pessoas têm. boosters: quem impulsiona. eventos: agenda. movimento: entradas e saídas registradas. "
-        "membro: entrada e cargos de alguém.",
+        "quantas pessoas têm. boosters: quem impulsiona. eventos: agenda. calls: quem está em cada call agora. movimento: entradas e "
+        "saídas registradas. membro: entrada e cargos de alguém.",
         assunto=_campo(
             "string",
             "O que consultar.",
-            enum=["geral", "canais", "cargos", "boosters", "eventos", "movimento", "membro"],
+            enum=["geral", "canais", "cargos", "boosters", "eventos", "calls", "movimento", "membro"],
         ),
         membro=_campo(["string", "null"], "Nome, menção ou ID, só para o assunto membro."),
     ),
@@ -116,6 +152,9 @@ class Ferramentas:
     memoria: Memoria
     database: Database
     chefe: bool
+    # Quem a resposta pode notificar: só o que a ferramenta mencionar liberou.
+    pessoas_liberadas: set[int] = field(default_factory=set)
+    cargos_liberados: set[int] = field(default_factory=set)
 
     async def executar(self, nome: str, dados: dict) -> str:
         acoes: dict[str, Callable[[dict], Awaitable[str]]] = {
@@ -124,6 +163,9 @@ class Ferramentas:
             "buscar_memorias": self._buscar_memorias,
             "aprender": self._aprender,
             "desaprender": self._desaprender,
+            "mencionar": self._mencionar,
+            "mudar_sotaque": self._mudar_sotaque,
+            "sortear": self._sortear,
             "criar_lembrete": self._criar_lembrete,
             "criar_enquete": self._criar_enquete,
             "ver_servidor": self._ver_servidor,
@@ -177,7 +219,79 @@ class Ferramentas:
         apagou = await self.memoria.apagar_fato(self._servidor.id, None, int(dados["numero"]))
         return "Apagado." if apagou else "Não existe ensinamento com esse número."
 
+    def _achar_pessoa(self, busca: str) -> discord.Member | str:
+        """O membro, ou a explicação de por que não deu para saber quem é."""
+        if simplificar(busca) in ("eu", "mim", "me", "eu mesmo", "eu mesma"):
+            return self.mensagem.author
+        achados = achar_membros(self._servidor, busca)
+        if not achados:
+            return f"Não encontrei ninguém chamado {busca!r} no servidor."
+        if len(achados) > 1:
+            nomes = ", ".join(f"{nome_limpo(membro)} ({membro.name})" for membro in achados[:8])
+            return f"Tem mais de uma pessoa para {busca!r}: {nomes}. Pergunte qual é."
+        return achados[0]
+
+    async def _mencionar(self, dados: dict) -> str:
+        linhas = []
+        for busca in dados["pessoas"]:
+            if len(self.pessoas_liberadas) >= MAX_MENCOES:
+                linhas.append(f"Recusado: no máximo {MAX_MENCOES} pessoas por mensagem.")
+                break
+            achado = self._achar_pessoa(busca)
+            if isinstance(achado, str):
+                linhas.append(achado)
+            elif achado.id == self._servidor.me.id:
+                linhas.append("Essa é você mesma. Não dá para se mencionar.")
+            else:
+                self.pessoas_liberadas.add(achado.id)
+                linhas.append(f"{nome_limpo(achado)}: escreva <@{achado.id}>")
+                if not self.mensagem.channel.permissions_for(achado).view_channel:
+                    linhas.append(f"Aviso: {nome_limpo(achado)} não vê este canal, então não vai receber. Conte isso.")
+        for busca in dados["cargos"]:
+            linhas.append(self._mencionar_cargo(busca))
+        return "\n".join(linhas) or "Faltou dizer quem mencionar."
+
+    def _mencionar_cargo(self, busca: str) -> str:
+        if not self.chefe:
+            return "Recusado: só Sants e Queiroz podem me fazer mencionar cargos."
+        cargo = achar_cargo(self._servidor, busca)
+        if cargo is None:
+            return f"Não achei um cargo único para {busca!r}."
+        if not (cargo.mentionable or self.mensagem.channel.permissions_for(self._servidor.me).mention_everyone):
+            return f"O Discord não me deixa notificar o cargo {cargo.name}: ele não está marcado como mencionável."
+        self.cargos_liberados.add(cargo.id)
+        return f"{cargo.name}: escreva <@&{cargo.id}>"
+
+    async def _mudar_sotaque(self, dados: dict) -> str:
+        if not self.chefe:
+            return "Recusado: só Sants e Queiroz trocam o sotaque de vez."
+        escolha, intensidade = dados["sotaque"], dados["intensidade"]
+        await self.memoria.ajustar(self._servidor.id, sotaque=escolha, intensidade=intensidade)
+        hoje = sotaques.do_dia(escolha, datetime.now(FUSO).date())
+        return "Trocado. Responda já assim:\n" + sotaques.instrucao(hoje, intensidade)
+
+    async def _sortear(self, dados: dict) -> str:
+        entre = dados["entre"]
+        if entre == "opcoes":
+            candidatos = [" ".join(opcao.split())[:100] for opcao in dados["opcoes"] if opcao.strip()]
+        else:
+            grupos: dict[str, Callable[[], list[discord.Member]]] = {
+                "membros": lambda: self._servidor.members,
+                "boosters": lambda: self._servidor.premium_subscribers,
+                "call": lambda: [membro for canal in self._servidor.voice_channels for membro in canal.members],
+                "cargo": lambda: getattr(achar_cargo(self._servidor, dados.get("cargo") or ""), "members", []),
+            }
+            candidatos = [f"{nome_limpo(membro)} ({membro.name})" for membro in grupos[entre]() if not membro.bot]
+        if not candidatos:
+            return "Não há ninguém para sortear aí."
+        quantidade = min(MAX_SORTEADOS, len(candidatos), max(1, int(dados["quantidade"])))
+        sorteados = secrets.SystemRandom().sample(candidatos, quantidade)
+        return f"Sorteado entre {len(candidatos)}: " + ", ".join(sorteados) + ". Para notificar, use mencionar."
+
     async def _criar_lembrete(self, dados: dict) -> str:
+        alvo = self._achar_pessoa(dados["para"]) if dados.get("para") else self.mensagem.author
+        if isinstance(alvo, str):
+            return alvo
         texto = " ".join(dados["texto"].split())[:200]
         agora = datetime.now(FUSO)
         if dados.get("em_minutos") is not None:
@@ -191,11 +305,11 @@ class Ferramentas:
         if not agora < quando <= agora + timedelta(days=366):
             return "Recusado: a data já passou ou está a mais de um ano. Confira com a pessoa."
         criado = await self.memoria.criar_lembrete(
-            self._servidor.id, self.mensagem.channel.id, self._pessoa, texto, int(quando.timestamp())
+            self._servidor.id, self.mensagem.channel.id, alvo.id, texto, int(quando.timestamp())
         )
         if not criado:
-            return "Recusado: essa pessoa já tem 10 lembretes na fila."
-        return f"Lembrete criado para {quando:%d/%m/%Y às %H:%M}. O aviso sai neste canal."
+            return f"Recusado: {nome_limpo(alvo)} já tem 10 lembretes na fila."
+        return f"Lembrete para {nome_limpo(alvo)} criado: {quando:%d/%m/%Y às %H:%M}. O aviso sai neste canal."
 
     async def _criar_enquete(self, dados: dict) -> str:
         canal = self.mensagem.channel
@@ -243,6 +357,13 @@ class Ferramentas:
             eventos = sorted(servidor.scheduled_events, key=lambda evento: evento.start_time)
             linhas = [f"{e.name}: {e.start_time.astimezone(FUSO):%d/%m/%Y às %H:%M}" for e in eventos]
             return "\n".join(linhas) or "Nenhum evento agendado no Discord."
+        if assunto == "calls":
+            linhas = [
+                f"{canal.name}: " + ", ".join(nome_limpo(membro) for membro in canal.members if not membro.bot)
+                for canal in servidor.voice_channels
+                if any(not membro.bot for membro in canal.members)
+            ]
+            return "\n".join(linhas) or "Ninguém em call agora."
         if assunto == "movimento":
             linhas = []
             for nome, dias in (("Últimas 24 horas", 1), ("Últimos 7 dias", 7), ("Últimos 30 dias", 30)):
@@ -257,19 +378,9 @@ class Ferramentas:
     def _ver_membro(self, busca: str) -> str:
         if not busca:
             return "Faltou dizer qual membro."
-        numero = busca.strip("<@!>")
-        if numero.isdigit():
-            achados = [membro for membro in [self._servidor.get_member(int(numero))] if membro]
-        else:
-            alvo = busca.lstrip("@").casefold()
-            nomes = [(m, {m.name.casefold(), m.display_name.casefold()}) for m in self._servidor.members]
-            achados = [m for m, opcoes in nomes if alvo in opcoes]
-            achados = achados or [m for m, opcoes in nomes if any(alvo in opcao for opcao in opcoes)]
-        if not achados:
-            return "Não encontrei ninguém com esse nome."
-        if len(achados) > 1:
-            return "Achei mais de uma pessoa: " + ", ".join(f"{nome_limpo(m)} ({m.name})" for m in achados[:10])
-        membro = achados[0]
+        membro = self._achar_pessoa(busca)
+        if isinstance(membro, str):
+            return membro
         entrou = f"{membro.joined_at.astimezone(FUSO):%d/%m/%Y}" if membro.joined_at else "data desconhecida"
         cargos = ", ".join(cargo.name for cargo in reversed(membro.roles) if not cargo.is_default()) or "nenhum"
         return (

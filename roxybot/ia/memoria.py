@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from sqlalchemy import delete, func, or_, select, update
 
 from ..database import Database
-from ..models import IAEstado, IAFala, IAFato, IALembrete, IAPessoa, IAResumo, IAUso
+from ..models import IAAjuste, IAEstado, IAFala, IAFato, IALembrete, IAPessoa, IAResumo, IAUso
 
 DIA = 24 * 3600
 MAX_FATOS_PESSOA = 60
@@ -78,6 +78,19 @@ class Memoria:
     async def definir_ligada(self, servidor: int, ligada: bool) -> None:
         async with self.sessions() as sessao:
             await sessao.merge(IAEstado(guild_id=servidor, ligada=ligada))
+            await sessao.commit()
+
+    async def ajustes(self, servidor: int) -> dict[str, str]:
+        async with self.sessions() as sessao:
+            linhas = await sessao.execute(
+                select(IAAjuste.chave, IAAjuste.valor).where(IAAjuste.guild_id == servidor)
+            )
+            return {chave: valor for chave, valor in linhas}
+
+    async def ajustar(self, servidor: int, **valores: str) -> None:
+        async with self.sessions() as sessao:
+            for chave, valor in valores.items():
+                await sessao.merge(IAAjuste(guild_id=servidor, chave=chave, valor=valor))
             await sessao.commit()
 
     # Falas ----------------------------------------------------------------------

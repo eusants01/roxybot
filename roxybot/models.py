@@ -81,6 +81,16 @@ class IAEstado(Base):
     ligada: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
 
+class IAAjuste(Base):
+    """Ajustes da conversa por servidor, como o sotaque."""
+
+    __tablename__ = "ia_ajustes"
+
+    guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    chave: Mapped[str] = mapped_column(String(40), primary_key=True)
+    valor: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class IAPessoa(Base):
     """O que a Roxy sente por alguém e se pode guardar lembranças dessa pessoa."""
 

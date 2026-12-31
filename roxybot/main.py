@@ -23,6 +23,8 @@ logging.basicConfig(
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
+# Uma linha por chamada à OpenAI só polui; a conversa já registra tempo, tokens e custo.
+logging.getLogger("httpx2").setLevel(logging.WARNING)
 log = logging.getLogger("roxybot")
 
 
