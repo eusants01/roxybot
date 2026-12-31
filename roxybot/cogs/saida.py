@@ -36,6 +36,6 @@ class Saida(commands.Cog):
             modelo=configuracao.leave_template,
             tipo="saída",
             banner=BANNER_SAIDA,
-            titulo="ATÉ A PRÓXIMA!",
+            titulo="ATÉ LOGO!",
             rodape="A porta do Connect Club fica aberta • Roxy",
         )

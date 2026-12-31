@@ -69,4 +69,6 @@ Na primeira inicialização, o bot cria:
 - `guild_settings`: canal de entrada, canal de saída e textos personalizáveis por servidor.
 - `member_events`: registros de entrada e saída com servidor, membro, nome exibido e horário.
 
+Se o banco ainda tiver os textos padrões anteriores, a inicialização os atualiza para as novas mensagens. Textos personalizados pelo comando `!texto-boasvindas` ou `!texto-saida` são preservados.
+
 Para futuras alterações estruturais, use migrações versionadas em vez de editar o banco manualmente.

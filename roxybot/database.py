@@ -1,7 +1,15 @@
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
-from .models import Base, GuildSettings, MemberEvent
+from .models import (
+    Base,
+    DEFAULT_LEAVE_TEMPLATE,
+    DEFAULT_WELCOME_TEMPLATE,
+    LEGACY_LEAVE_TEMPLATE,
+    LEGACY_WELCOME_TEMPLATE,
+    GuildSettings,
+    MemberEvent,
+)
 
 
 class Database:
@@ -15,6 +23,16 @@ class Database:
     async def initialize(self) -> None:
         async with self.engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
+            await connection.execute(
+                update(GuildSettings)
+                .where(GuildSettings.welcome_template == LEGACY_WELCOME_TEMPLATE)
+                .values(welcome_template=DEFAULT_WELCOME_TEMPLATE)
+            )
+            await connection.execute(
+                update(GuildSettings)
+                .where(GuildSettings.leave_template == LEGACY_LEAVE_TEMPLATE)
+                .values(leave_template=DEFAULT_LEAVE_TEMPLATE)
+            )
 
     async def close(self) -> None:
         await self.engine.dispose()
