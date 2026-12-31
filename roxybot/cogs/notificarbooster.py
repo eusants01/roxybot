@@ -119,6 +119,7 @@ class NotificarBooster(commands.Cog):
     @commands.command(name="teste-booster")
     @commands.guild_only()
     @commands.has_guild_permissions(manage_guild=True)
+    @commands.cooldown(1, 5.0, commands.BucketType.user)
     async def teste_booster(
         self, ctx: commands.Context, membro: discord.Member | None = None
     ) -> None:
@@ -136,6 +137,9 @@ class NotificarBooster(commands.Cog):
     async def teste_booster_error(
         self, ctx: commands.Context, erro: commands.CommandError
     ) -> None:
+        if isinstance(erro, commands.CommandOnCooldown):
+            await responder(ctx, f"Aguarde **{max(1, round(erro.retry_after))}s** para testar novamente.")
+            return
         if isinstance(erro, commands.MissingPermissions):
             await responder(ctx, "Só alguém com **Gerenciar Servidor** pode testar o Booster.")
             return

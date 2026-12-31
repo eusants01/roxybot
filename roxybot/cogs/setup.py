@@ -1,6 +1,8 @@
 """Comandos de configuração, personalização e teste."""
 
+import asyncio
 import logging
+import math
 
 import discord
 from discord.ext import commands
@@ -35,6 +37,20 @@ class SetupCommands(commands.Cog):
         self.saida = saida
         self.vantagens_booster = vantagens_booster
         self.notificar_booster = notificar_booster
+        self._painel_lock = asyncio.Lock()
+        self._comandos_por_usuario = commands.CooldownMapping.from_cooldown(
+            2, 5.0, commands.BucketType.user
+        )
+
+    async def cog_check(self, ctx: commands.Context) -> bool:
+        """Segura rajadas de comandos sem bloquear o restante do bot."""
+        bucket = self._comandos_por_usuario.get_bucket(ctx.message)
+        retry_after = bucket.update_rate_limit()
+        if retry_after:
+            raise commands.CommandOnCooldown(
+                bucket, retry_after, commands.BucketType.user
+            )
+        return True
 
     @commands.command(name="configurar-boasvindas")
     @commands.guild_only()
@@ -111,10 +127,12 @@ class SetupCommands(commands.Cog):
     @commands.command(name="painel-boosters")
     @commands.guild_only()
     @commands.has_guild_permissions(manage_guild=True)
+    @commands.cooldown(1, 15.0, commands.BucketType.guild)
     async def atualizar_paineis_booster(self, ctx: commands.Context) -> None:
         """Atualiza os painéis separados de impulsos e de vantagens."""
-        painel_impulsos = await self.notificar_booster.publicar_painel(substituir=True)
-        painel_vantagens = await self.vantagens_booster.publicar_painel(substituir=True)
+        async with self._painel_lock:
+            painel_impulsos = await self.notificar_booster.publicar_painel(substituir=True)
+            painel_vantagens = await self.vantagens_booster.publicar_painel(substituir=True)
         resposta_impulsos = "atualizado" if painel_impulsos else "não consegui atualizar"
         resposta_vantagens = "atualizado" if painel_vantagens else "não consegui atualizar"
         await responder(
@@ -143,6 +161,10 @@ class SetupCommands(commands.Cog):
         )
 
     async def cog_command_error(self, ctx: commands.Context, erro: commands.CommandError) -> None:
+        if isinstance(erro, commands.CommandOnCooldown):
+            segundos = max(1, math.ceil(erro.retry_after))
+            await responder(ctx, f"Aguarde **{segundos}s** antes de usar outro comando novamente.")
+            return
         if isinstance(erro, commands.MissingPermissions):
             await responder(
                 ctx,

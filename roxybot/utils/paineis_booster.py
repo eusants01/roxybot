@@ -50,10 +50,34 @@ async def publicar_painel_booster(
         if mensagem_anterior is not None and not substituir:
             return True
 
-    arquivo = discord.File(BANNER_BOOSTERS, filename="connect-club-boosters.png")
+    nome_arquivo = BANNER_BOOSTERS.name
+    arquivo = discord.File(BANNER_BOOSTERS, filename=nome_arquivo)
+    layout = criar_layout(f"attachment://{nome_arquivo}")
+
+    # Editar a mensagem que já existe evita acumular painéis e não exige
+    # Manage Messages para apagar a versão anterior.
+    if mensagem_anterior is not None:
+        try:
+            await mensagem_anterior.edit(
+                content=None,
+                embeds=[],
+                attachments=[arquivo],
+                view=layout,
+                allowed_mentions=discord.AllowedMentions.none(),
+            )
+            return True
+        except discord.NotFound:
+            # A mensagem pode ter sido apagada entre o fetch e o edit.
+            arquivo.close()
+            arquivo = discord.File(BANNER_BOOSTERS, filename=nome_arquivo)
+            layout = criar_layout(f"attachment://{nome_arquivo}")
+        except discord.HTTPException:
+            log.exception("Falha ao atualizar o painel salvo no canal %s", canal_id)
+            return False
+
     try:
         mensagem_nova = await canal.send(
-            view=criar_layout(f"attachment://{arquivo.filename}"),
+            view=layout,
             files=[arquivo],
             allowed_mentions=discord.AllowedMentions.none(),
         )
@@ -71,9 +95,4 @@ async def publicar_painel_booster(
             log.exception("Não consegui remover o painel sem registro no banco")
         return False
 
-    if mensagem_anterior is not None:
-        try:
-            await mensagem_anterior.delete()
-        except discord.HTTPException:
-            log.exception("Não consegui remover o painel antigo do canal %s", canal_id)
     return True

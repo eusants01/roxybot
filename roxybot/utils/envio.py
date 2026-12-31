@@ -11,12 +11,8 @@ from .componentes import COR_ROXY, criar_cartao_membro
 
 log = logging.getLogger(__name__)
 
-# Mantém os banners na pasta assets da raiz do projeto, visível no Explorer
-# do VS Code e incluída pelo Dockerfile. O segundo caminho dá suporte a cópias
-# antigas que ainda guardam os arquivos dentro do pacote Python.
+# Todos os banners são carregados somente da pasta assets da raiz do projeto.
 PASTA_BANNERS = Path(__file__).resolve().parents[2] / "assets" / "banners"
-if not PASTA_BANNERS.is_dir():
-    PASTA_BANNERS = Path(__file__).resolve().parents[1] / "assets" / "banners"
 
 
 def preencher(modelo: str, membro: discord.Member) -> str:
