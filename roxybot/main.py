@@ -9,8 +9,12 @@ from discord.ext import commands
 from .cogs.boasvindas import BoasVindas
 from .cogs.conversa import Conversa
 from .cogs.erros import Erros
+from .cogs.moderacao import Moderacao
 from .cogs.notificarbooster import NotificarBooster
 from .cogs.presenca import Presenca
+from .cogs.protecao import Protecao
+from .cogs.registro import Registro
+from .cogs.relatorio import Relatorio
 from .cogs.saida import Saida
 from .cogs.setup import SetupCommands
 from .cogs.vantagensbooster import VantagensBooster
@@ -55,6 +59,11 @@ class RoxyBot(commands.Bot):
         await self.add_cog(NotificarBooster(self, self.database))
         await self.add_cog(SetupCommands(self.database, boasvindas, saida))
         await self.add_cog(Presenca(self))
+        moderacao = Moderacao(self, self.database)
+        await self.add_cog(moderacao)
+        await self.add_cog(Protecao(self, self.database, moderacao, boasvindas))
+        await self.add_cog(Registro(self.database))
+        await self.add_cog(Relatorio(self, self.database))
         await self.add_cog(Conversa(self, self.database, self.openai_key))
 
     async def on_ready(self) -> None:

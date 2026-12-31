@@ -8,14 +8,17 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import discord
 
-from roxybot.cogs import boasvindas, conversa, notificarbooster, saida, vantagensbooster
+from roxybot.cogs import boasvindas, notificarbooster, saida, vantagensbooster
 from roxybot.database import Database
+from roxybot.equipe import CANAL_GERENCIA_ID, CRIADOR_ID
 from roxybot.main import RoxyBot
 
 CHAT = 10**17
 IMPULSOS = notificarbooster.CANAL_IMPULSOS_ID
 VANTAGENS = vantagensbooster.CANAL_BENEFICIOS_ID
-GERENCIA = conversa.CANAIS[0]
+GERENCIA = CANAL_GERENCIA_ID
+# Cargo 2 é o da Roxy (administradora) e o 3 é o de moderação (Castigar membros).
+CARGO_ROXY, CARGO_MOD = 2, 3
 CANAIS = (CHAT, IMPULSOS, VANTAGENS, GERENCIA, boasvindas.CANAL_ID, saida.CANAL_ID)
 
 
@@ -47,20 +50,25 @@ class ServidorTest(IsolatedAsyncioTestCase):
         estado.user = discord.ClientUser(state=estado, data=usuario(99, "Roxy"))
         cargo = {"id": "1", "name": "@everyone", "permissions": "0", "position": 0, "color": 0}
         cargo |= {"colors": {"primary_color": 0}, "hoist": False, "managed": False, "mentionable": False}
+        cargos = [
+            cargo,
+            cargo | {"id": str(CARGO_ROXY), "name": "Roxy", "permissions": "8", "position": 9},
+            cargo | {"id": str(CARGO_MOD), "name": "Mod", "permissions": str(1 << 40), "position": 5},
+        ]
         canais = [
             {"id": str(c), "type": 0, "name": "canal", "position": 0, "permission_overwrites": []}
             for c in CANAIS
         ]
-        dados = {"id": "1", "name": "Connect Club", "owner_id": str(conversa.CRIADOR_ID), "member_count": 3}
-        dados |= {"roles": [cargo], "channels": canais, "members": [], "emojis": [], "features": []}
+        dados = {"id": "1", "name": "Connect Club", "owner_id": str(CRIADOR_ID), "member_count": 3}
+        dados |= {"roles": cargos, "channels": canais, "members": [], "emojis": [], "features": []}
         self.servidor = discord.Guild(data=dados, state=estado)
         estado._add_guild(self.servidor)
-        self.membro(99, "Roxy")
-        self.dono = self.membro(conversa.CRIADOR_ID, "Sants")
+        self.membro(99, "Roxy", cargos=(CARGO_ROXY,))
+        self.dono = self.membro(CRIADOR_ID, "Sants")
         self.visitante = self.membro(6, "Ana")
 
-    def membro(self, id_, nome, impulso=None):
-        dados = {"user": usuario(id_, nome), "roles": [], "joined_at": None, "flags": 0}
+    def membro(self, id_, nome, impulso=None, cargos=()):
+        dados = {"user": usuario(id_, nome), "roles": [str(cargo) for cargo in cargos], "joined_at": None, "flags": 0}
         membro = discord.Member(
             data=dados | {"premium_since": impulso}, guild=self.servidor, state=self.bot._connection
         )
@@ -82,7 +90,9 @@ class ServidorTest(IsolatedAsyncioTestCase):
 
     async def _enviar(self, canal, *, params):
         self._anotar("envia", canal, params)
-        return self._mensagem(canal, "", self.servidor.me)
+        dados = self._mensagem(canal, "", self.servidor.me)
+        dados |= {"components": self.enviadas[-1][2].get("components", []), "flags": 1 << 15}
+        return dados
 
     async def _editar(self, canal, id_, *, params):
         self._anotar("edita", canal, params)

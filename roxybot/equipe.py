@@ -1,0 +1,27 @@
+"""Quem manda na Roxy e onde a gerência conversa."""
+
+from discord.ext import commands
+
+CANAL_GERENCIA_ID = 1569747324840841436
+
+CRIADOR_ID = 925863471902503033  # Sants
+DONO_ID = 785931144943632424  # Queiroz
+CHEFES = {
+    CRIADOR_ID: "Sants, o seu criador",
+    DONO_ID: "Queiroz, o dono do servidor",
+}
+
+
+def exigir_chefe(ctx: commands.Context) -> bool:
+    if ctx.author.id not in CHEFES:
+        raise commands.CheckFailure("Isso é só com o **Sants** ou o **Queiroz**.")
+    return True
+
+
+def exigir_gerencia(ctx: commands.Context) -> bool:
+    """Comandos com informação interna só respondem no canal da gerência."""
+    if ctx.guild is None:
+        raise commands.NoPrivateMessage
+    if ctx.channel.id != CANAL_GERENCIA_ID:
+        raise commands.CheckFailure(f"Esse comando só funciona em <#{CANAL_GERENCIA_ID}>.")
+    return True

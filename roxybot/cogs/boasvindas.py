@@ -1,5 +1,7 @@
 """Boas-vindas: textos, banner e evento de entrada."""
 
+import time
+
 import discord
 from discord.ext import commands
 
@@ -51,6 +53,11 @@ class BoasVindas(commands.Cog):
 
     def __init__(self, database: Database) -> None:
         self.database = database
+        self._pausada_ate = 0.0
+
+    def pausar(self, segundos: float) -> None:
+        """Usado pela proteção durante um raid. As entradas continuam registradas."""
+        self._pausada_ate = time.monotonic() + segundos
 
     @commands.Cog.listener()
     async def on_member_join(self, membro: discord.Member) -> None:
@@ -60,7 +67,8 @@ class BoasVindas(commands.Cog):
             event_type="join",
             display_name=membro.display_name,
         )
-        await self.enviar(membro)
+        if time.monotonic() >= self._pausada_ate:
+            await self.enviar(membro)
 
     async def enviar(self, membro: discord.Member) -> bool:
         configuracao = await self.database.get_settings(membro.guild.id)

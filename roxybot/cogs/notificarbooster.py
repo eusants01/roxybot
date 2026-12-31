@@ -7,7 +7,8 @@ import discord
 from discord.ext import commands
 
 from ..database import Database
-from ..utils.componentes import COR_ROXY, responder
+from ..equipe import CANAL_GERENCIA_ID
+from ..utils.componentes import COR_ROXY, criar_aviso, responder
 from ..utils.envio import buscar_canal
 from ..utils.paineis_booster import BANNER_BOOSTERS, publicar_painel
 
@@ -120,9 +121,23 @@ class NotificarBooster(commands.Cog):
 
     @commands.Cog.listener()
     async def on_member_update(self, antes: discord.Member, depois: discord.Member) -> None:
-        """Avisa quando o membro passa de sem impulso para impulsionando."""
+        """Comemora quem começa a impulsionar e avisa a gerência quando alguém para."""
         if antes.premium_since is None and depois.premium_since is not None:
             await self.enviar(depois)
+        elif antes.premium_since is not None and depois.premium_since is None:
+            await self._avisar_fim(depois)
+
+    @staticmethod
+    async def _avisar_fim(membro: discord.Member) -> None:
+        """Só para a gerência: ninguém é cobrado em público por parar de impulsionar."""
+        canal = await buscar_canal(membro.guild, CANAL_GERENCIA_ID)
+        if canal is None:
+            return
+        aviso = f"💔 {membro.mention} (`{membro.name}`) parou de impulsionar. Vale conferir os cargos e as vantagens."
+        try:
+            await canal.send(view=criar_aviso(aviso), allowed_mentions=discord.AllowedMentions.none())
+        except discord.HTTPException:
+            log.exception("Não consegui avisar a gerência sobre o fim de um impulso")
 
     @commands.command(name="teste-booster")
     @commands.guild_only()

@@ -3,6 +3,7 @@
 from base import CHAT, GERENCIA, IMPULSOS, VANTAGENS, ServidorTest
 
 from roxybot.cogs import boasvindas, saida
+from roxybot.equipe import CRIADOR_ID
 from roxybot.utils.paineis_booster import BANNER_BOOSTERS
 
 
@@ -13,10 +14,13 @@ class ComandosTest(ServidorTest):
             "configurar-saida": f"<#{saida.CANAL_ID}>",
             "texto-boasvindas": "Oi, {user}",
             "texto-saida": "padrão",
+            "ficha": f"<@{CRIADOR_ID}>",
+            "configurar-registro": f"<#{CHAT}>",
         }
         for comando in self.bot.commands:
             with self.subTest(comando.name):
-                canal = GERENCIA if comando.cog_name == "Conversa" else CHAT
+                interno = comando.cog_name in ("Conversa", "Moderacao", "Protecao", "Relatorio")
+                canal = GERENCIA if interno else CHAT
                 envios = await self.usar(f"!{comando.name} {exemplos.get(comando.name, '')}", canal=canal)
                 self.assertEqual(envios[-1][1], canal)
                 self.assertNotIn("deu errado", str(envios[-1][2]))
@@ -55,6 +59,8 @@ class ComandosTest(ServidorTest):
             ("!teste-booster ninguém", None, "Não encontrei esse membro"),
             ("!painel-vantagem", None, "!painel-vantagens"),
             ("!memorias", None, "só funciona em"),
+            ("!ficha 5", None, "só funciona em"),
+            ("!relatorio", None, "só funciona em"),
         )
         for texto, autor, trecho in casos:
             with self.subTest(texto):

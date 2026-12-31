@@ -9,9 +9,11 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import discord
+from discord.ext import commands
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..database import Database
+from ..moderacao.casos import MEDIDAS
 from ..utils.membros import achar_cargo, achar_membros, simplificar
 from ..utils.texto import nome_limpo, texto_da_mensagem
 from . import sotaques
@@ -90,6 +92,26 @@ FERRAMENTAS = [
         cargos=_campo("array", "Nomes de cargos. Normalmente vazio.", items={"type": "string"}),
     ),
     _ferramenta(
+        "pedir_moderacao",
+        "Abre um pedido de medida contra alguém. Não aplica nada: publica um cartão com botões, e Sants ou Queiroz confirmam. "
+        "Use só quando pedirem com clareza, nunca por piada ou por sua conta. liberar tira um castigo.",
+        medida=_campo("string", "Qual medida.", enum=list(MEDIDAS)),
+        pessoa=_campo("string", "Nome, menção ou ID. Para desbanir ou para quem já saiu, use o ID."),
+        motivo=_campo("string", "Motivo educado e objetivo, com o que a gerência contou. A pessoa pode ler."),
+        minutos=_campo("integer", "Duração do castigo, até 40320 (28 dias). 0 nas outras medidas."),
+    ),
+    _ferramenta(
+        "ver_ficha",
+        "Mostra conta, cargos, castigo atual e histórico de medidas de alguém.",
+        pessoa=_campo("string", "Nome, menção ou ID."),
+    ),
+    _ferramenta("ver_pedidos", "Lista os pedidos de moderação que esperam decisão."),
+    _ferramenta(
+        "ver_relatorio",
+        "Resumo de entradas, saídas, impulsos e moderação do servidor.",
+        dias=_campo("integer", "Período, de 1 a 90. Uma semana é 7."),
+    ),
+    _ferramenta(
         "mudar_sotaque",
         "Troca o seu sotaque de vez. Só Sants e Queiroz podem pedir.",
         sotaque=_campo(
@@ -152,6 +174,7 @@ class Ferramentas:
     memoria: Memoria
     database: Database
     chefe: bool
+    bot: commands.Bot
     # Quem a resposta pode notificar: só o que a ferramenta mencionar liberou.
     pessoas_liberadas: set[int] = field(default_factory=set)
     cargos_liberados: set[int] = field(default_factory=set)
@@ -164,6 +187,10 @@ class Ferramentas:
             "aprender": self._aprender,
             "desaprender": self._desaprender,
             "mencionar": self._mencionar,
+            "pedir_moderacao": self._pedir_moderacao,
+            "ver_ficha": self._ver_ficha,
+            "ver_pedidos": self._ver_pedidos,
+            "ver_relatorio": self._ver_relatorio,
             "mudar_sotaque": self._mudar_sotaque,
             "sortear": self._sortear,
             "criar_lembrete": self._criar_lembrete,
@@ -261,6 +288,35 @@ class Ferramentas:
             return f"O Discord não me deixa notificar o cargo {cargo.name}: ele não está marcado como mencionável."
         self.cargos_liberados.add(cargo.id)
         return f"{cargo.name}: escreva <@&{cargo.id}>"
+
+    async def _achar_qualquer(self, busca: str) -> discord.Member | discord.User | str:
+        """Como _achar_pessoa, mas aceita o ID de quem não está no servidor."""
+        numero = busca.strip("<@!> ")
+        if numero.isdigit() and len(numero) > 15 and self._servidor.get_member(int(numero)) is None:
+            try:
+                return await self.bot.fetch_user(int(numero))
+            except discord.NotFound:
+                return "Não existe conta do Discord com esse ID."
+        return self._achar_pessoa(busca)
+
+    async def _pedir_moderacao(self, dados: dict) -> str:
+        alvo = await self._achar_qualquer(dados["pessoa"])
+        if isinstance(alvo, str):
+            return alvo
+        moderacao = self.bot.get_cog("Moderacao")
+        return await moderacao.pedir(
+            self._servidor, self.mensagem.author, alvo, dados["medida"], dados["motivo"], int(dados["minutos"])
+        )
+
+    async def _ver_ficha(self, dados: dict) -> str:
+        alvo = await self._achar_qualquer(dados["pessoa"])
+        return alvo if isinstance(alvo, str) else await self.bot.get_cog("Moderacao").texto_ficha(self._servidor, alvo)
+
+    async def _ver_pedidos(self, dados: dict) -> str:
+        return await self.bot.get_cog("Moderacao").texto_pendentes(self._servidor)
+
+    async def _ver_relatorio(self, dados: dict) -> str:
+        return await self.bot.get_cog("Relatorio").texto(self._servidor, min(90, max(1, int(dados["dias"]))))
 
     async def _mudar_sotaque(self, dados: dict) -> str:
         if not self.chefe:

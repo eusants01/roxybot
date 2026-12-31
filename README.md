@@ -54,8 +54,17 @@ roxybot/
       vantagensbooster.py   # painel de benefícios dos dois níveis
       notificarbooster.py   # mural, avisos de impulso e teste
       conversa.py           # quando ela responde, canais, chefes e teto de gasto
+      moderacao.py          # pedidos, botões e fichas
+      protecao.py           # spam, golpe e raid
+      registro.py           # mensagens apagadas, punições e cargos
+      relatorio.py          # resumo semanal
       erros.py              # resposta para qualquer erro de comando
       setup.py              # configuração e comandos gerais
+    equipe.py               # IDs da gerência, do Sants e do Queiroz
+    moderacao/
+      deteccao.py           # reconhece spam, golpe e raid
+      casos.py              # medidas e histórico no banco
+      cartoes.py            # cartões e botões
     ia/
       personalidade.py      # quem ela é, como fala e seus limites
       conhecimento.py       # o que ela sabe do servidor
@@ -83,6 +92,24 @@ O painel de vantagens só é enviado por `!painel-vantagens`. Se ele já existir
 
 Não crie tratamento de erro dentro dos cogs: `cogs/erros.py` responde por todos os comandos.
 
+## Administração
+
+Os comandos abaixo só respondem no canal da gerência, exceto `!configurar-registro`.
+
+| Recurso | Como funciona |
+| --- | --- |
+| Proteção | Apaga link de golpe, mensagem repetida, espalhada ou em enxurrada e menção em massa, e avisa a gerência com botões. Avisa também quando parece raid. Quem tem **Gerenciar mensagens** fica de fora. |
+| Modos | `!protecao avisar` (padrão: ninguém é castigado sem alguém apertar o botão), `automatico` (castiga na hora e pausa convites no raid) ou `desligada` |
+| Convites de outros servidores | Liberados. Para barrar: `!protecao convites bloquear` |
+| Medidas | “Roxy, castiga o fulano por 1 hora, fez spam” abre um pedido. Só Sants ou Queiroz confirmam, em até 7 dias. Serve para advertir, castigar, tirar castigo, expulsar, banir e desbanir |
+| Histórico | `!ficha @membro` e `!pedidos` |
+| Relatório | `!relatorio [dias]`, e toda segunda às 10h no canal da gerência |
+| Registro | `!configurar-registro #canal` guarda mensagens apagadas e editadas, punições, cargos e canais. Conversas da gerência ficam de fora |
+
+Permissões necessárias no servidor: Gerenciar mensagens, Castigar membros, Expulsar membros, Banir membros, Gerenciar servidor e Ver registro de auditoria. O cargo da Roxy precisa ficar acima dos cargos que ela vai moderar. `!protecao` mostra o que falta.
+
+Os limites de spam e raid ficam no topo de `moderacao/deteccao.py`; os IDs da equipe e do canal, em `equipe.py`.
+
 ## Conversar com a Roxy
 
 A Roxy responde no canal da gerência quando alguém diz o nome dela, a menciona ou responde uma mensagem dela. Depois de responder, ela continua ouvindo a mesma pessoa por 90 segundos.
@@ -101,7 +128,7 @@ A Roxy responde no canal da gerência quando alguém diz o nome dela, a menciona
 | Ver estado, gasto e última falha | `!roxy-ia` |
 | Ligar ou desligar a conversa | Sants ou Queiroz: `!roxy-ia ligar` ou `!roxy-ia desligar` |
 | Ver, apagar ou desligar as próprias lembranças | `!memorias`, `!memorias apagar` ou `!memorias desligar` |
-| Liberar outro canal | Acrescente o ID em `CANAIS`, em `cogs/conversa.py` |
+| Liberar outro canal | Ainda não: ela contaria a qualquer pessoa o que foi ensinado na gerência |
 | Mudar o jeito dela | Edite `PERSONALIDADE`, em `ia/personalidade.py` |
 
 Vão para a OpenAI as mensagens dirigidas a ela, os anexos delas, a mensagem respondida, as lembranças de quem fala e os resumos de conversas anteriores. As outras mensagens do canal só vão quando alguém pede para ela ler ou resumir o que rolou. As conversas ficam três dias no banco; depois, restam só os resumos.
@@ -160,6 +187,7 @@ Na primeira inicialização, o bot cria as tabelas necessárias no banco.
 
 - `guild_settings`: canal de entrada, canal de saída e textos personalizáveis por servidor.
 - `member_events`: registros de entrada e saída com servidor, membro, nome exibido e horário.
+- `mod_casos`: pedidos e medidas de moderação, com quem pediu e quem decidiu.
 - `ia_*`: memória, vínculos, ensinamentos, lembretes e gastos da conversa.
 - `panel_publications`: IDs das mensagens fixas de apoio, para impedir que os painéis se repitam após reinícios.
 

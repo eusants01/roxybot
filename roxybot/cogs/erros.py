@@ -46,11 +46,13 @@ class Erros(commands.Cog):
         if isinstance(erro, commands.MissingPermissions):
             return "Você precisa da permissão **Gerenciar Servidor** para usar esse comando."
         if isinstance(erro, commands.MissingRequiredArgument):
-            return f"Faltou informar o canal ou o texto. Veja os exemplos em {ajuda}."
+            return f"Faltou completar o comando. Veja os exemplos em {ajuda}."
         if isinstance(erro, commands.ChannelNotFound):
             return "Não encontrei esse canal. Mencione um canal de texto deste servidor."
         if isinstance(erro, commands.MemberNotFound):
             return "Não encontrei esse membro. Mencione alguém deste servidor."
+        if isinstance(erro, commands.UserNotFound):
+            return "Não encontrei essa pessoa. Mencione ou mande o ID."
         if isinstance(erro, commands.UserInputError):
             return f"Não entendi o comando. Veja os exemplos em {ajuda}."
 

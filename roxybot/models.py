@@ -69,6 +69,25 @@ class PanelPublication(Base):
     )
 
 
+class ModCaso(Base):
+    """Pedido ou medida de moderação (ver moderacao/casos.py)."""
+
+    __tablename__ = "mod_casos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    nome: Mapped[str] = mapped_column(String(100), nullable=False)
+    medida: Mapped[str] = mapped_column(String(20), nullable=False)
+    motivo: Mapped[str] = mapped_column(String(500), nullable=False)
+    minutos: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    pedido_por: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    situacao: Mapped[str] = mapped_column(String(20), nullable=False, index=True)
+    decidido_por: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    decidido_em: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
 # Tabelas da IA (ver ia/memoria.py). Os horários são segundos desde 1970.
 
 

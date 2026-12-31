@@ -14,6 +14,7 @@ from discord.ext import commands, tasks
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..database import Database
+from ..equipe import CANAL_GERENCIA_ID, CHEFES, exigir_chefe
 from ..ia import conhecimento, sotaques
 from ..ia.cerebro import MODELO, MODELO_FORTE, Cerebro
 from ..ia.ferramentas import FERRAMENTAS, FUSO, Ferramentas
@@ -24,15 +25,8 @@ from ..utils.texto import dividir, nome_limpo, texto_da_mensagem
 
 log = logging.getLogger(__name__)
 
-# Onde ela conversa. Para liberar outro canal, acrescente o ID aqui.
-CANAIS = (1569747324840841436,)  # gerência
-
-CRIADOR_ID = 925863471902503033  # Sants
-DONO_ID = 785931144943632424  # Queiroz
-CHEFES = {
-    CRIADOR_ID: "Sants, o seu criador",
-    DONO_ID: "Queiroz, o dono do servidor",
-}
+# Onde ela conversa. Antes de liberar um canal público, separe os ensinamentos e as ferramentas internas.
+CANAIS = (CANAL_GERENCIA_ID,)
 
 # Teto de gasto por dia, em dólar. Perto dele, ela para de usar o modelo mais caro.
 ORCAMENTO_DIA = 2.0
@@ -89,12 +83,6 @@ ESQUEMA_RESUMO = {
     "required": ["resumo", "fatos"],
     "additionalProperties": False,
 }
-
-
-def e_chefe(ctx: commands.Context) -> bool:
-    if ctx.author.id not in CHEFES:
-        raise commands.CheckFailure("Isso é só com o **Sants** ou o **Queiroz**.")
-    return True
 
 
 class Conversa(commands.Cog):
@@ -194,7 +182,7 @@ class Conversa(commands.Cog):
         pergunta = "\n".join(filter(None, map(texto_da_mensagem, grupo)))[:MAX_PERGUNTA]
         vinculo = await self.memoria.vinculo(servidor.id, pessoa.id)
         gasto = Gasto(respostas=1)
-        ferramentas = Ferramentas(mensagem, self.memoria, self.database, pessoa.id in CHEFES)
+        ferramentas = Ferramentas(mensagem, self.memoria, self.database, pessoa.id in CHEFES, self.bot)
         inicio = time.monotonic()
         try:
             async with mensagem.channel.typing():
@@ -435,7 +423,7 @@ class Conversa(commands.Cog):
         """Mostra o estado da IA. Os chefes podem usar `ligar` e `desligar`."""
         acao = acao.lower()
         if acao in ("ligar", "desligar"):
-            e_chefe(ctx)
+            exigir_chefe(ctx)
             await self.memoria.definir_ligada(ctx.guild.id, acao == "ligar")
             await responder(ctx, "Voltei. Sentiram falta, admitam." if acao == "ligar" else "Tá, fico quieta. Mas anotei quem foi.")
             return
@@ -459,7 +447,7 @@ class Conversa(commands.Cog):
         """Mostra os sotaques. Os chefes podem trocar: `!sotaque baiano forte`."""
         ajustes = await self.memoria.ajustes(ctx.guild.id)
         if pedido:
-            e_chefe(ctx)
+            exigir_chefe(ctx)
             partes = pedido.split()
             intensidade = sotaques.achar_intensidade(partes[-1]) if len(partes) > 1 else None
             escolha = sotaques.achar(" ".join(partes[:-1] if intensidade else partes))
@@ -517,7 +505,7 @@ class Conversa(commands.Cog):
     async def ensinamentos(self, ctx: commands.Context, acao: str = "", numero: int = 0) -> None:
         """Lista o que os chefes ensinaram. Eles podem usar `apagar número`."""
         if acao.lower() == "apagar":
-            e_chefe(ctx)
+            exigir_chefe(ctx)
             apagou = await self.memoria.apagar_fato(ctx.guild.id, None, numero)
             await responder(ctx, f"Ensinamento #{numero} apagado." if apagou else f"Não achei o ensinamento #{numero}.")
             return

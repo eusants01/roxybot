@@ -14,6 +14,7 @@ from openai import AsyncOpenAI
 from sqlalchemy import update
 
 from roxybot.cogs import conversa
+from roxybot.equipe import CRIADOR_ID
 from roxybot.ia import sotaques
 from roxybot.ia.cerebro import MODELO, MODELO_FORTE, MODELO_LEVE
 from roxybot.ia.memoria import DIA, Gasto, e_privado
@@ -85,7 +86,7 @@ class ConversaTest(ServidorTest):
         self.assertEqual(self.respostas, [], "a Roxy fez menos chamadas do que o esperado")
         for _, _, corpo, _ in self.enviadas:
             self.assertTrue(corpo["flags"] & (1 << 15))
-        return [corpo["components"][0]["content"] for _, _, corpo, _ in self.enviadas]
+        return [corpo["components"][0].get("content", "") for _, _, corpo, _ in self.enviadas]
 
     def nota(self):
         return next(i["content"] for i in self.pedidos[0]["input"] if i["role"] == "developer" and isinstance(i["content"], str))
@@ -111,7 +112,7 @@ class ConversaTest(ServidorTest):
         self.assertIn("Connect Club", bloco["text"])
         self.assertIn("figurinhas externas", bloco["text"])
         self.assertEqual((pedido["model"], pedido["store"]), (MODELO, False))
-        self.assertNotIn(str(conversa.CRIADOR_ID), pedido["safety_identifier"])
+        self.assertNotIn(str(CRIADOR_ID), pedido["safety_identifier"])
         self.assertIn("Sants, o seu criador", self.nota())
         self.assertEqual(self.enviadas[0][2]["allowed_mentions"]["parse"], [])
         # A fala anterior volta como histórico, com o nome de quem disse.
@@ -136,7 +137,7 @@ class ConversaTest(ServidorTest):
         async with self.db.sessions() as sessao:
             await sessao.execute(update(IAPessoa).values(rancor_em=int(time.time()) - 5 * DIA))
             await sessao.commit()
-        self.assertEqual((await self.memoria.vinculo(1, conversa.CRIADOR_ID)).rancor, 0)
+        self.assertEqual((await self.memoria.vinculo(1, CRIADOR_ID)).rancor, 0)
 
     async def test_continua_o_papo_e_sabe_ficar_quieta(self):
         await self.falar("Roxy, oi", "Oi.")
@@ -190,7 +191,7 @@ class ConversaTest(ServidorTest):
             await self.cog._entregar_lembretes()
         corpo = self.enviadas[0][2]
         self.assertIn("postar o sorteio", str(corpo))
-        self.assertEqual(corpo["allowed_mentions"]["users"], [conversa.CRIADOR_ID])
+        self.assertEqual(corpo["allowed_mentions"]["users"], [CRIADOR_ID])
         self.assertEqual(await self.memoria.lembretes_vencidos(), [])
 
     async def test_resume_lembra_e_apaga(self):
@@ -258,7 +259,7 @@ class ConversaTest(ServidorTest):
         await self.falar("Roxy, oi", "Fala com <@8> e @everyone")
         self.assertNotIn("users", self.enviadas[0][2]["allowed_mentions"])
         await self.falar("Roxy, me marca", [chamada("mencionar", pessoas=["eu"], cargos=[])], "Tó.")
-        self.assertEqual(self.enviadas[0][2]["allowed_mentions"]["users"], [conversa.CRIADOR_ID])
+        self.assertEqual(self.enviadas[0][2]["allowed_mentions"]["users"], [CRIADOR_ID])
 
     async def test_mencao_com_duvida_ou_exagero(self):
         for id_, nome in ((20, "Lucas A"), (21, "Lucas B"), *((30 + i, f"Pessoa{i}") for i in range(7))):
@@ -271,6 +272,15 @@ class ConversaTest(ServidorTest):
         cargo = [chamada("mencionar", pessoas=[], cargos=["Equipe"])]
         await self.falar("Roxy, chama a equipe", cargo, "Não rola.", autor=self.gerente)
         self.assertIn("só Sants e Queiroz", self.pedidos[1]["input"][-1]["output"])
+
+    async def test_pedido_de_moderacao_pela_conversa(self):
+        dados = {"medida": "castigar", "pessoa": "Bia", "motivo": "Enviou spam no chat.", "minutos": 60}
+        await self.falar("Roxy, castiga a Bia por 1h, spam", [chamada("pedir_moderacao", **dados)], "Pedido aberto.")
+        self.assertIn("Pedido #1 aberto", self.pedidos[1]["input"][-1]["output"])
+        self.assertIn("roxy:mod:confirmar:1", str(self.enviadas[0][2]))
+        for nome, dados in (("ver_ficha", {"pessoa": "bia"}), ("ver_pedidos", {}), ("ver_relatorio", {"dias": 7})):
+            await self.falar("Roxy, me mostra", [chamada(nome, **dados)], "Tá aí.")
+            self.assertNotIn("Falhou", self.pedidos[1]["input"][-1]["output"])
 
     async def test_sotaque_troca_so_com_os_chefes(self):
         await self.falar("Roxy, oi", "Oi.")
