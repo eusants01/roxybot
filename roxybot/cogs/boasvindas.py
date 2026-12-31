@@ -21,8 +21,8 @@ Dá uma olhada nas **regras** e vem se apresentar no chat. \
 Pra quebrar o gelo, *o que você anda jogando?*"""
 
 DESTAQUES = (
-    (CANAL_SORTEIOS_ID, "🎁", "Sorteios", "Veja os prêmios, os prazos e como concorrer."),
-    (CANAL_EVENTOS_ID, "📅", "Eventos", "Confira a agenda dos próximos encontros."),
+    (CANAL_SORTEIOS_ID, "`🎁`", "Sorteios", "-# Veja os prêmios, os prazos e como concorrer."),
+    (CANAL_EVENTOS_ID, "`📅`", "Eventos", "-# Confira a agenda dos próximos encontros."),
 )
 
 BANNER = PASTA_BANNERS / "boasvindas.png"
