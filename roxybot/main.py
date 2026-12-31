@@ -4,7 +4,8 @@ import logging
 import discord
 from discord.ext import commands
 
-from .cogs.greetings import Greetings
+from .cogs.boasvindas import BoasVindas
+from .cogs.saida import Saida
 from .cogs.setup import SetupCommands
 from .config import load_config
 from .database import Database
@@ -28,9 +29,11 @@ class RoxyBot(commands.Bot):
         self.database = database
 
     async def setup_hook(self) -> None:
-        greetings = Greetings(self, self.database)
-        await self.add_cog(greetings)
-        await self.add_cog(SetupCommands(self, self.database, greetings))
+        boasvindas = BoasVindas(self, self.database)
+        saida = Saida(self, self.database)
+        await self.add_cog(boasvindas)
+        await self.add_cog(saida)
+        await self.add_cog(SetupCommands(self, self.database, boasvindas, saida))
 
     async def on_ready(self) -> None:
         logging.getLogger("roxybot").info("Roxy conectada como %s", self.user)
