@@ -1,0 +1,17 @@
+import os
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class Config:
+    discord_token: str
+    database_url: str
+    command_prefix: str
+
+
+def load_config() -> Config:
+    return Config(
+        discord_token=os.getenv("DISCORD_TOKEN", "").strip(),
+        database_url=os.getenv("DATABASE_URL", "sqlite+aiosqlite:///./roxybot.db").strip(),
+        command_prefix=os.getenv("COMMAND_PREFIX", "!").strip() or "!",
+    )
