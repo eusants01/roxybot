@@ -8,27 +8,42 @@ from ..utils.envio import PASTA_BANNERS, enviar_cartao
 
 # Canal padrão. O comando !configurar-boasvindas tem prioridade sobre ele.
 CANAL_ID = 1400513168673079388
+CANAL_SORTEIOS_ID = 1588279249222242485
+CANAL_EVENTOS_ID = 1588279267639300108
 
 # Placeholders: {user}, {user_name}, {server}, {member_count}
-TITULO = "NOVA CONEXÃO DETECTADA"
+TITULO = "<a:lucid_007:1588010275804684328> Boas-vindas ao Connect Club!"
 
 MENSAGEM = """\
-╭・˚₊‧꒰ა BEM-VINDO(A) AO CONNECT CLUB! ໒꒱ ‧₊˚・╮
+Oi, {user}! Eu sou a **Roxy**. <a:emoji_1432:1588288343521763451>
 
-`💫` **{user}, que bom ter você com a gente!**
-*Prepare-se para conhecer pessoas, fazer novas amizades, participar de calls, jogar e trocar ideia. \
-Chegue junto, encontre sua galera e faça do Connect Club o seu cantinho.*
+Dá uma olhada nas **regras** e vem se apresentar no chat. \
+Pra quebrar o gelo, *o que você anda jogando?*"""
 
-`📌` Antes de começar, passe nas regras e dê uma olhada nos canais para descobrir tudo o que está \
-rolando por aqui.
-
-Sinta-se em casa — a próxima boa conversa pode começar com você. 💜
-
-╰・˚₊‧꒰ა CONNECT! ໒꒱ ‧₊˚・╯"""
-
-RODAPE = "Você é o membro nº {member_count} • Connect Club"
+DESTAQUES = (
+    (CANAL_SORTEIOS_ID, "🎁", "Sorteios", "Veja os prêmios, os prazos e como concorrer."),
+    (CANAL_EVENTOS_ID, "📅", "Eventos", "Confira a agenda dos próximos encontros."),
+)
 
 BANNER = PASTA_BANNERS / "boasvindas.png"
+
+
+def criar_destaques(servidor: discord.Guild) -> list[discord.ui.Section]:
+    """Cada chamada cria componentes novos e só inclui canais deste servidor."""
+    secoes = []
+    for canal_id, icone, botao, descricao in DESTAQUES:
+        canal = servidor.get_channel(canal_id)
+        if canal is None:
+            continue
+        secoes.append(
+            discord.ui.Section(
+                f"{icone} {canal.mention}\n{descricao}",
+                accessory=discord.ui.Button(
+                    style=discord.ButtonStyle.link, label=botao, url=canal.jump_url
+                ),
+            )
+        )
+    return secoes
 
 
 class BoasVindas(commands.Cog):
@@ -54,7 +69,7 @@ class BoasVindas(commands.Cog):
             canal_id=configuracao.welcome_channel_id or CANAL_ID,
             titulo=TITULO,
             mensagem=configuracao.welcome_template or MENSAGEM,
-            rodape=RODAPE,
             banner=BANNER,
             mencionar=True,
+            destaques=criar_destaques(membro.guild),
         )

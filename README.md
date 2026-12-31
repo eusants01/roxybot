@@ -1,6 +1,33 @@
 # Roxy • Connect Club
 
-Bot do Connect Club. Esta etapa cuida das boas-vindas e da saída com banners próprios da Roxy, configuração por comando e armazenamento persistente.
+A Roxy recebe quem chega ao Connect Club, apresenta os sorteios e os eventos e se despede de quem sai. Ela também mantém presença na call e alterna o status do perfil.
+
+## Atualizar uma instalação existente
+
+1. Preserve o `.env` e, se usar SQLite, o `roxybot.db`. Copie os arquivos da nova versão para a pasta do bot.
+2. Com o ambiente virtual ativo, execute `python -m pip install -r requirements.txt` para incluir o suporte de voz. Se usar Docker, gere a imagem novamente.
+3. Confira as permissões abaixo e reinicie uma única instância da Roxy com `python -m roxybot`.
+4. Use `!teste-boasvindas` e `!teste-saida` para conferir os cartões nos respectivos canais. Esses comandos publicam mensagens de verdade.
+
+Os textos personalizados continuam valendo. Para voltar aos textos desta versão, use `!texto-boasvindas padrão` ou `!texto-saida padrão`. Cada comando substitui apenas a personalização correspondente no servidor atual.
+
+## Canais do Connect Club
+
+| Uso | ID padrão | O que a Roxy faz |
+| --- | --- | --- |
+| Boas-vindas | `1400513168673079388` | Mostra o banner, o avatar e a saudação com menção ao novo membro. |
+| Sorteios | `1588279249222242485` | Apresenta os prêmios e prazos com o botão **Ver sorteios** nas boas-vindas. |
+| Eventos | `1588279267639300108` | Apresenta a agenda com o botão **Ver eventos** nas boas-vindas. |
+| Saída | `1567222080393711616` | Mostra o banner e o nome de quem saiu, sem notificações. |
+| Call 24h | `1588289940846940270` | Entra com o microfone e o áudio desativados. |
+
+Os botões abrem os canais no Discord. Para cada destaque aparecer, o canal precisa existir no servidor. Dê aos novos membros acesso aos dois canais.
+
+## Call e status rotativo
+
+Mantenha o processo ativo em uma hospedagem sem suspensão. A Roxy tenta entrar na call assim que o Discord estiver pronto. Ela confere a conexão a cada 30 segundos e retorna se cair ou for movida. Se o Discord ainda estiver tentando reconectar, a Roxy aguarda uma verificação antes de substituir a sessão.
+
+O status do perfil alterna entre cinco frases a cada 60 segundos. A rotação continua mesmo se a call estiver indisponível. Para personalizar esses recursos, edite `CANAL_VOZ_ID`, `FRASES`, `INTERVALO_VOZ` ou `INTERVALO_STATUS` em `roxybot/cogs/presenca.py`.
 
 ## Estrutura
 
@@ -10,8 +37,9 @@ assets/banners/
   saida.png
 roxybot/
   cogs/
-    boasvindas.py     # título, mensagem, rodapé, banner e evento de entrada
-    saida.py          # título, mensagem, rodapé, banner e evento de saída
+    boasvindas.py     # saudação, banner, sorteios, eventos e entrada
+    saida.py          # despedida, banner e saída
+    presenca.py       # conexão à call e status rotativo
     setup.py          # configuração, personalização e comandos de teste
   utils/
     componentes.py    # cartões em Componentes V2 (cor, avisos, layout)
@@ -22,16 +50,16 @@ roxybot/
   main.py             # inicialização do bot
 ```
 
-Todas as mensagens usam **Componentes V2** (`LayoutView`). Não use `discord.Embed` nem texto solto: para responder a um comando, chame `responder()` de `utils/componentes.py`.
+Todas as mensagens usam **Componentes V2** (`LayoutView`). Para responder a um comando, chame `responder()` de `utils/componentes.py`.
 
 ## Configurar no Discord
 
 1. Ative **Server Members Intent** e **Message Content Intent** no Discord Developer Portal.
-2. Convide a Roxy com permissão para ver canais, enviar mensagens, incorporar links, anexar arquivos e ler o histórico.
-3. Os canais padrão são o `CANAL_ID` de `cogs/boasvindas.py` e de `cogs/saida.py`. Para trocar pelo Discord:
+2. Nos canais de texto, permita ver canais, enviar mensagens, incorporar links, anexar arquivos e ler o histórico. Na call, libere **Ver canal** e **Conectar**. Permita o uso de emojis externos se o emoji personalizado for de outro servidor.
+3. Para trocar os canais de destino, use os comandos abaixo.
    - `!configurar-boasvindas #canal`
    - `!configurar-saida #canal`
-4. Envie testes reais:
+4. Para testar, use os comandos abaixo.
    - `!teste-boasvindas`
    - `!teste-saida`
 5. Use `!config-roxy` para ver os canais e o histórico, ou `!ajuda-roxy` para consultar os comandos.
@@ -40,18 +68,20 @@ Os comandos de configuração e teste pedem a permissão **Gerenciar Servidor**.
 
 ## Personalizar as mensagens
 
-Para mudar o padrão, edite `CANAL_ID`, `TITULO`, `MENSAGEM` e `RODAPE` no topo de `cogs/boasvindas.py` ou `cogs/saida.py`.
+Para mudar o padrão, edite `CANAL_ID`, `TITULO` e `MENSAGEM` no topo de `roxybot/cogs/boasvindas.py` ou `roxybot/cogs/saida.py`. Os IDs e as descrições dos dois destaques ficam em `boasvindas.py`.
 
-Para personalizar só um servidor, use `!texto-boasvindas <texto>` ou `!texto-saida <texto>`. Placeholders disponíveis:
+Para personalizar só um servidor, use `!texto-boasvindas <texto>` ou `!texto-saida <texto>`. O texto pode ter até 1.200 caracteres e incluir os seguintes campos.
 
-- `{user}`: menção do membro na mensagem de boas-vindas.
-- `{user_name}`: nome exibido, sem formatação de menção.
-- `{server}`: nome do servidor.
-- `{member_count}`: quantidade atual de membros.
+| Campo | Resultado |
+| --- | --- |
+| `{user}` | Menção ao membro. Só as boas-vindas podem notificá-lo. |
+| `{user_name}` | Nome exibido, sem menção. |
+| `{server}` | Nome do servidor. |
+| `{member_count}` | Quantidade atual de membros. |
 
 ## Rodar localmente no VS Code
 
-Requer Python 3.12 ou compatível.
+Use Python 3.12.
 
 ```bash
 python -m venv .venv
@@ -60,7 +90,7 @@ pip install -r requirements.txt
 copy .env.example .env      # Linux/macOS: cp
 ```
 
-Preencha `DISCORD_TOKEN` no arquivo `.env` e execute na pasta do projeto:
+Preencha `DISCORD_TOKEN` no arquivo `.env` e execute o comando na pasta do projeto.
 
 ```bash
 python -m roxybot
@@ -70,11 +100,13 @@ O `.env` está no `.gitignore` e não deve ser enviado ao GitHub. No Railway, ca
 
 ## Banco de dados
 
-Na primeira inicialização, o bot cria:
+Na primeira inicialização, o bot cria duas tabelas.
 
 - `guild_settings`: canal de entrada, canal de saída e textos personalizáveis por servidor.
 - `member_events`: registros de entrada e saída com servidor, membro, nome exibido e horário.
 
-Os textos padrão ficam nos cogs, não no banco: `welcome_template` e `leave_template` só guardam textos personalizados e ficam vazios no resto. Na inicialização, textos padrão gravados por versões anteriores são limpos; os personalizados são preservados.
+Os textos padrão ficam nos cogs. Os campos `welcome_template` e `leave_template` guardam as personalizações por servidor. Na inicialização, o bot limpa os textos padrão de versões anteriores e preserva os personalizados.
 
-Para futuras alterações estruturais, use migrações versionadas em vez de editar o banco manualmente.
+## Testes locais
+
+Execute `python -m unittest discover -s tests -v` na pasta do projeto. Os testes simulam o Discord e usam um banco SQLite em memória. Eles dispensam token e não publicam mensagens.

@@ -10,20 +10,14 @@ from ..utils.envio import PASTA_BANNERS, enviar_cartao
 CANAL_ID = 1567222080393711616
 
 # Placeholders: {user}, {user_name}, {server}, {member_count}
-TITULO = "ATÉ LOGO!"
+TITULO = "<a:lucid_007:1588010275804684328> Até a próxima!"
+COR = discord.Colour.from_str("#9966EE")
 
 MENSAGEM = """\
-╭・˚₊‧꒰ა ATÉ LOGO, {user_name}! ໒꒱ ‧₊˚・╮
+**{user_name}** saiu do **Connect Club**.
 
-`🌙` **{user_name} está saindo do Connect Club.**
-*Valeu por dividir conversas, calls e partidas com a gente. A sua galera fica por aqui, e a porta \
-continua aberta.*
-
-`💜` Volte quando quiser — vai ser muito bom te receber de novo!
-
-╰・˚₊‧꒰ა CONNECT! ໒꒱ ‧₊˚・╯"""
-
-RODAPE = "A porta do Connect Club fica aberta • Roxy"
+Valeu por passar esse tempo com a gente! Se bater a saudade, \
+é só chegar na call com um *“voltei!”* 💜"""
 
 BANNER = PASTA_BANNERS / "saida.png"
 
@@ -51,7 +45,7 @@ class Saida(commands.Cog):
             canal_id=configuracao.leave_channel_id or CANAL_ID,
             titulo=TITULO,
             mensagem=configuracao.leave_template or MENSAGEM,
-            rodape=RODAPE,
             banner=BANNER,
             mencionar=False,
+            cor=COR,
         )

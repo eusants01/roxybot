@@ -5,6 +5,7 @@ import discord
 from discord.ext import commands
 
 from .cogs.boasvindas import BoasVindas
+from .cogs.presenca import Presenca
 from .cogs.saida import Saida
 from .cogs.setup import SetupCommands
 from .config import load_config
@@ -21,6 +22,7 @@ class RoxyBot(commands.Bot):
         intents = discord.Intents.default()
         intents.members = True
         intents.message_content = True
+        intents.voice_states = True
         super().__init__(
             command_prefix=commands.when_mentioned_or(prefix),
             intents=intents,
@@ -34,6 +36,7 @@ class RoxyBot(commands.Bot):
         await self.add_cog(boasvindas)
         await self.add_cog(saida)
         await self.add_cog(SetupCommands(self.database, boasvindas, saida))
+        await self.add_cog(Presenca(self))
 
     async def on_ready(self) -> None:
         logging.getLogger("roxybot").info("Roxy conectada como %s", self.user)

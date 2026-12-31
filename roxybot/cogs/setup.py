@@ -56,9 +56,11 @@ class SetupCommands(commands.Cog):
     async def editar_texto_saida(self, ctx: commands.Context, *, texto: str) -> None:
         await self._salvar_texto(ctx, "leave_template", texto, "saída")
 
-    async def _salvar_texto(
-        self, ctx: commands.Context, campo: str, texto: str, tipo: str
-    ) -> None:
+    async def _salvar_texto(self, ctx: commands.Context, campo: str, texto: str, tipo: str) -> None:
+        if texto.strip().casefold() in {"padrão", "padrao"}:
+            await self.database.update_settings(ctx.guild.id, **{campo: ""})
+            await responder(ctx, f"Mensagem padrão de {tipo} restaurada.")
+            return
         if len(texto) > 1200:
             await responder(ctx, "O texto precisa ter no máximo 1.200 caracteres.")
             return
@@ -86,7 +88,9 @@ class SetupCommands(commands.Cog):
     @commands.command(name="teste-saida")
     @commands.guild_only()
     @commands.has_guild_permissions(manage_guild=True)
-    async def testar_saida(self, ctx: commands.Context, membro: discord.Member | None = None) -> None:
+    async def testar_saida(
+        self, ctx: commands.Context, membro: discord.Member | None = None
+    ) -> None:
         alvo = membro or ctx.author
         enviado = await self.saida.enviar(alvo)
         resposta = (
@@ -112,9 +116,7 @@ class SetupCommands(commands.Cog):
             titulo="Configuração da Roxy",
         )
 
-    async def cog_command_error(
-        self, ctx: commands.Context, erro: commands.CommandError
-    ) -> None:
+    async def cog_command_error(self, ctx: commands.Context, erro: commands.CommandError) -> None:
         if isinstance(erro, commands.MissingPermissions):
             await responder(
                 ctx,
@@ -150,6 +152,7 @@ class SetupCommands(commands.Cog):
             "`!teste-saida [@membro]` — envia um teste real\n"
             "`!texto-boasvindas <texto>` — personaliza a mensagem\n"
             "`!texto-saida <texto>` — personaliza a mensagem\n"
+            "Use `padrão` no lugar do texto para restaurar a mensagem original.\n"
             "`!config-roxy` — mostra canais e contagem registrada\n\n"
             "Placeholders: `{user}`, `{user_name}`, `{server}`, `{member_count}`.",
             titulo="Comandos da Roxy",

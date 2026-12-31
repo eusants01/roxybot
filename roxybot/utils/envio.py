@@ -2,11 +2,12 @@
 
 import logging
 import re
+from collections.abc import Sequence
 from pathlib import Path
 
 import discord
 
-from .componentes import criar_cartao_membro
+from .componentes import COR_ROXY, criar_cartao_membro
 
 log = logging.getLogger(__name__)
 
@@ -46,9 +47,10 @@ async def enviar_cartao(
     canal_id: int,
     titulo: str,
     mensagem: str,
-    rodape: str,
     banner: Path,
     mencionar: bool,
+    cor: discord.Colour = COR_ROXY,
+    destaques: Sequence[discord.ui.Section] = (),
 ) -> bool:
     """Envia o cartão no canal configurado. Retorna False se não foi possível."""
     canal = await buscar_canal(membro.guild, canal_id)
@@ -64,16 +66,20 @@ async def enviar_cartao(
     cartao = criar_cartao_membro(
         titulo=titulo,
         texto=preencher(mensagem, membro),
-        rodape=preencher(rodape, membro),
         avatar_url=membro.display_avatar.url,
         imagem_url=arquivos[0].uri if arquivos else None,
+        cor=cor,
+        destaques=destaques,
     )
     try:
         await canal.send(
             view=cartao,
             files=arquivos,
             allowed_mentions=discord.AllowedMentions(
-                users=[membro] if mencionar else False, roles=False, everyone=False
+                users=[membro] if mencionar else False,
+                roles=False,
+                everyone=False,
+                replied_user=False,
             ),
         )
     except discord.HTTPException:

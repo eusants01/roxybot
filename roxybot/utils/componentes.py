@@ -1,5 +1,7 @@
 """Peças visuais da Roxy. Tudo aqui usa Componentes V2 (LayoutView)."""
 
+from collections.abc import Sequence
+
 import discord
 from discord.ext import commands
 
@@ -17,21 +19,29 @@ def criar_aviso(texto: str, *, titulo: str | None = None) -> discord.ui.LayoutVi
 
 
 def criar_cartao_membro(
-    *, titulo: str, texto: str, rodape: str, avatar_url: str, imagem_url: str | None
+    *,
+    titulo: str,
+    texto: str,
+    avatar_url: str,
+    imagem_url: str | None,
+    cor: discord.Colour = COR_ROXY,
+    destaques: Sequence[discord.ui.Section] = (),
 ) -> discord.ui.LayoutView:
-    """Cartão ilustrado com avatar e banner, usado na entrada e na saída."""
-    cartao = discord.ui.Container(
-        discord.ui.Section(
-            f"-# CONNECT CLUB • ROXY\n## {titulo}",
-            texto,
-            accessory=discord.ui.Thumbnail(avatar_url),
-        ),
-        accent_color=COR_ROXY,
-    )
+    """Mostra o banner, a mensagem ao lado do avatar e os canais opcionais."""
+    cartao = discord.ui.Container(accent_color=cor)
     if imagem_url:
         cartao.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(imagem_url)))
-    cartao.add_item(discord.ui.Separator())
-    cartao.add_item(discord.ui.TextDisplay(f"-# {rodape}"))
+    cartao.add_item(
+        discord.ui.Section(
+            f"## {titulo}",
+            texto,
+            accessory=discord.ui.Thumbnail(avatar_url, description="Foto de perfil do membro"),
+        )
+    )
+    if destaques:
+        cartao.add_item(discord.ui.Separator())
+        for secao in destaques:
+            cartao.add_item(secao)
     return discord.ui.LayoutView(timeout=None).add_item(cartao)
 
 
