@@ -59,10 +59,9 @@ def criar_painel_beneficios(imagem_url: str) -> discord.ui.LayoutView:
     cartao.add_item(
         discord.ui.TextDisplay(
             "<@&1588236911095316700>\n"
-            "Impulsione o servidor para liberar:\n"
-            " <a:lucidanimed:1588288345748938935> Permissão para enviar **arquivos e links**;\n"
-            " <a:lucidanimed:1588288345748938935> Uso de **figurinhas externas**;\n"
-            " <a:lucidanimed:1588288345748938935> **25% de desconto** na compra de cargos;\n"
+            " <a:lucidanimed:1588288345748938935> Permissão para enviar **arquivos e links**.\n"
+            " <a:lucidanimed:1588288345748938935> Uso de **figurinhas externas**.\n"
+            " <a:lucidanimed:1588288345748938935> **25% de desconto** na compra de cargos.\n"
             " <a:lucidanimed:1588288345748938935> Permissão para abrir uma **call privada** para você e seus amigos."
         )
     )
@@ -70,10 +69,9 @@ def criar_painel_beneficios(imagem_url: str) -> discord.ui.LayoutView:
     cartao.add_item(
         discord.ui.TextDisplay(
             "<@&1588242034471469168>\n"
-            "Inclui as vantagens do Booster e ainda oferece:\n"
-            " <a:lucidanimed:1588288345748938935> **50% de desconto** na criação de cargos, famílias e calls privadas;\n"
-            " <a:lucidanimed:1588288345748938935> Permissão para enviar **áudio**;\n"
-            " <a:lucidanimed:1588288345748938935> Liberdade para **alterar o apelido**;\n"
+            " <a:lucidanimed:1588288345748938935> **50% de desconto** na criação de cargos, famílias e calls privadas.\n"
+            " <a:lucidanimed:1588288345748938935> Permissão para enviar **áudio**.\n"
+            " <a:lucidanimed:1588288345748938935> Liberdade para **alterar o apelido**.\n"
             " <a:lucidanimed:1588288345748938935> Uso de **emojis externos**."
         )
     )
