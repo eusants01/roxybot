@@ -3,7 +3,7 @@ from hashlib import sha256
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
-from .models import Base, GuildSettings, MemberEvent
+from .models import Base, GuildSettings, MemberEvent, PanelPublication
 
 # SHA-256 dos textos padrão que versões anteriores gravavam no banco.
 # Quem ainda tem um deles volta a usar a MENSAGEM do cog; textos personalizados ficam.
@@ -89,6 +89,21 @@ class Database:
             )
             counts = dict(rows.all())
         return int(counts.get("join", 0)), int(counts.get("leave", 0))
+
+    async def get_panel_message_id(self, channel_id: int) -> int | None:
+        async with self.sessions() as session:
+            panel = await session.get(PanelPublication, channel_id)
+            return panel.message_id if panel is not None else None
+
+    async def save_panel_message_id(self, channel_id: int, message_id: int) -> None:
+        async with self.sessions() as session:
+            panel = await session.get(PanelPublication, channel_id)
+            if panel is None:
+                panel = PanelPublication(channel_id=channel_id, message_id=message_id)
+                session.add(panel)
+            else:
+                panel.message_id = message_id
+            await session.commit()
 
 
 def e_padrao_antigo(texto: str) -> bool:

@@ -5,9 +5,11 @@ import discord
 from discord.ext import commands
 
 from .cogs.boasvindas import BoasVindas
+from .cogs.notificarbooster import NotificarBooster
 from .cogs.presenca import Presenca
 from .cogs.saida import Saida
 from .cogs.setup import SetupCommands
+from .cogs.vantagensbooster import VantagensBooster
 from .config import load_config
 from .database import Database
 
@@ -33,9 +35,21 @@ class RoxyBot(commands.Bot):
     async def setup_hook(self) -> None:
         boasvindas = BoasVindas(self.database)
         saida = Saida(self.database)
+        vantagens_booster = VantagensBooster(self, self.database)
+        notificar_booster = NotificarBooster(self, self.database)
         await self.add_cog(boasvindas)
         await self.add_cog(saida)
-        await self.add_cog(SetupCommands(self.database, boasvindas, saida))
+        await self.add_cog(vantagens_booster)
+        await self.add_cog(notificar_booster)
+        await self.add_cog(
+            SetupCommands(
+                self.database,
+                boasvindas,
+                saida,
+                vantagens_booster,
+                notificar_booster,
+            )
+        )
         await self.add_cog(Presenca(self))
 
     async def on_ready(self) -> None:

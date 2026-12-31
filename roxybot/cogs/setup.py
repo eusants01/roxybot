@@ -8,9 +8,13 @@ from discord.ext import commands
 from ..database import Database
 from ..utils.componentes import responder
 from . import boasvindas as cog_boasvindas
+from . import notificarbooster as cog_notificarbooster
 from . import saida as cog_saida
+from . import vantagensbooster as cog_vantagensbooster
 from .boasvindas import BoasVindas
+from .notificarbooster import NotificarBooster
 from .saida import Saida
+from .vantagensbooster import VantagensBooster
 
 log = logging.getLogger(__name__)
 
@@ -23,10 +27,14 @@ class SetupCommands(commands.Cog):
         database: Database,
         boasvindas: BoasVindas,
         saida: Saida,
+        vantagens_booster: VantagensBooster,
+        notificar_booster: NotificarBooster,
     ) -> None:
         self.database = database
         self.boasvindas = boasvindas
         self.saida = saida
+        self.vantagens_booster = vantagens_booster
+        self.notificar_booster = notificar_booster
 
     @commands.command(name="configurar-boasvindas")
     @commands.guild_only()
@@ -100,6 +108,22 @@ class SetupCommands(commands.Cog):
         )
         await responder(ctx, resposta)
 
+    @commands.command(name="painel-boosters")
+    @commands.guild_only()
+    @commands.has_guild_permissions(manage_guild=True)
+    async def atualizar_paineis_booster(self, ctx: commands.Context) -> None:
+        """Atualiza os painéis separados de impulsos e de vantagens."""
+        painel_impulsos = await self.notificar_booster.publicar_painel(substituir=True)
+        painel_vantagens = await self.vantagens_booster.publicar_painel(substituir=True)
+        resposta_impulsos = "atualizado" if painel_impulsos else "não consegui atualizar"
+        resposta_vantagens = "atualizado" if painel_vantagens else "não consegui atualizar"
+        await responder(
+            ctx,
+            f"**Mural de impulsos:** {resposta_impulsos}.\n"
+            f"**Painel de vantagens:** {resposta_vantagens}.",
+            titulo="Painéis de apoio",
+        )
+
     @commands.command(name="config-roxy")
     @commands.guild_only()
     @commands.has_guild_permissions(manage_guild=True)
@@ -112,6 +136,8 @@ class SetupCommands(commands.Cog):
             ctx,
             f"**Boas-vindas:** <#{canal_boasvindas}>\n"
             f"**Saída:** <#{canal_saida}>\n"
+            f"**Mural de impulsos:** <#{cog_notificarbooster.CANAL_IMPULSOS_ID}>\n"
+            f"**Benefícios Booster:** <#{cog_vantagensbooster.CANAL_BENEFICIOS_ID}>\n"
             f"**Registros:** {entradas} entradas • {saidas} saídas",
             titulo="Configuração da Roxy",
         )
@@ -150,8 +176,10 @@ class SetupCommands(commands.Cog):
             "`!configurar-saida #canal` — escolhe o canal de saída\n"
             "`!teste-boasvindas [@membro]` — envia um teste real\n"
             "`!teste-saida [@membro]` — envia um teste real\n"
+            "`!teste-booster [@membro]` — envia um teste real ao mural de impulsos\n"
             "`!texto-boasvindas <texto>` — personaliza a mensagem\n"
             "`!texto-saida <texto>` — personaliza a mensagem\n"
+            "`!painel-boosters` — atualiza os painéis separados de apoio\n"
             "Use `padrão` no lugar do texto para restaurar a mensagem original.\n"
             "`!config-roxy` — mostra canais e contagem registrada\n\n"
             "Placeholders: `{user}`, `{user_name}`, `{server}`, `{member_count}`.",
