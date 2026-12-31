@@ -11,7 +11,7 @@ from .componentes import COR_ROXY, criar_cartao_membro
 
 log = logging.getLogger(__name__)
 
-PASTA_BANNERS = Path(__file__).resolve().parents[2] / "assets" / "banners"
+PASTA_BANNERS = Path(__file__).resolve().parents[1] / "assets" / "banners"
 
 
 def preencher(modelo: str, membro: discord.Member) -> str:

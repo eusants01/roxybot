@@ -25,7 +25,11 @@ def criar_painel_impulsos(imagem_url: str) -> discord.ui.LayoutView:
     )
     cartao.add_item(discord.ui.Separator())
     cartao.add_item(
-        
+        discord.ui.TextDisplay(
+            "## ✨ Mural de impulsos\n"
+            "Cada novo impulso no **Connect Club** será registrado aqui pela Roxy.\n"
+            "Obrigado por fortalecer a comunidade e ajudar o clube a crescer! 💜"
+        )
     )
     return discord.ui.LayoutView(timeout=None).add_item(cartao)
 

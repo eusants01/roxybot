@@ -52,7 +52,9 @@ def criar_painel_vantagens(imagem_url: str) -> discord.ui.LayoutView:
     )
     cartao.add_item(discord.ui.Separator())
     cartao.add_item(
-       
+        discord.ui.TextDisplay(
+            "-# Seu apoio ajuda o Connect Club a continuar crescendo. Valeu por fazer parte!"
+        )
     )
     return discord.ui.LayoutView(timeout=None).add_item(cartao)
 
