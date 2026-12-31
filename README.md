@@ -20,8 +20,8 @@ Os textos personalizados continuam valendo. Para voltar aos textos desta versão
 | Eventos | `1588279267639300108` | Apresenta a agenda com o botão **Ver eventos** nas boas-vindas. |
 | Saída | `1567222080393711616` | Mostra o banner e o nome de quem saiu, sem notificações. |
 | Call 24h | `1588289940846940270` | Entra com o microfone e o áudio desativados. |
-| Mural de impulsos | `1588246830645383360` | Recebe o banner, registra novos impulsos e recebe o comando de teste real. |
-| Benefícios Booster | `1588280258669445274` | Recebe o painel V2 de Booster e Contribuidor Premium. |
+| Mural de impulsos | `1588246830645383360` | Mostra o banner e avisa cada novo impulso, também com o banner. |
+| Benefícios Booster | `1588280258669445274` | Recebe o painel de vantagens enviado por `!painel-vantagens`. |
 
 Os botões abrem os canais no Discord. Para cada destaque aparecer, o canal precisa existir no servidor. Dê aos novos membros acesso aos dois canais.
 
@@ -44,19 +44,20 @@ roxybot/
     banners/
       boasvindas.png
       saida.png
-      boosters.png
+      boosters.jpg          # vantagens, mural e avisos de impulso
   roxybot/
     cogs/
       boasvindas.py         # saudação, sorteios e entradas
       saida.py              # despedida e saídas
       presenca.py           # call e status rotativo
       vantagensbooster.py   # painel de benefícios dos dois níveis
-      notificarbooster.py   # eventos de impulso e teste real
+      notificarbooster.py   # mural, avisos de impulso e teste
+      erros.py              # resposta para qualquer erro de comando
       setup.py              # configuração e comandos gerais
     utils/
       componentes.py        # cartões em Componentes V2
       envio.py              # envio de boas-vindas e saída
-      paineis_booster.py    # publicação e atualização dos painéis
+      paineis_booster.py    # banner Booster e publicação dos painéis
     config.py               # variáveis de ambiente
     database.py             # sessões e operações com o banco
     models.py               # tabelas do banco
@@ -65,12 +66,16 @@ roxybot/
 
 Todas as mensagens usam **Componentes V2** (`LayoutView`). Para responder a um comando, chame `responder()` de `utils/componentes.py`.
 
-Os banners ficam em `assets/banners/`, na raiz do projeto, e aparecem diretamente no Explorer do VS Code. O código usa anexos V2 com `attachment://...` para exibir cada imagem.
+Os banners ficam somente em `assets/banners/`, na raiz do projeto. O `boosters.jpg` aparece no painel de vantagens, no mural e em cada aviso de impulso. Se trocar a extensão de um banner, atualize também o nome no código: `BANNER_BOOSTERS` em `utils/paineis_booster.py` ou `BANNER` em `cogs/boasvindas.py` e `cogs/saida.py`.
+
+O painel de vantagens só é enviado por `!painel-vantagens`. Se ele já existir no canal, o comando atualiza a mensagem em vez de publicar outra.
+
+Não crie tratamento de erro dentro dos cogs: `cogs/erros.py` responde por todos os comandos.
 
 ## Configurar no Discord
 
 1. Ative **Server Members Intent** e **Message Content Intent** no Discord Developer Portal.
-2. Nos canais de texto, permita ver canais, enviar mensagens, incorporar links, anexar arquivos e ler o histórico. Os dois canais de apoio precisam de **Anexar arquivos** para receber o banner. Na call, libere **Ver canal** e **Conectar**. Permita o uso de emojis externos se o emoji personalizado for de outro servidor.
+2. Nos canais de texto, permita ver canais, enviar mensagens, anexar arquivos e ler o histórico. Na call, libere **Ver canal** e **Conectar**. Permita o uso de emojis externos se o emoji personalizado for de outro servidor.
 3. Para trocar os canais de destino, use os comandos abaixo.
    - `!configurar-boasvindas #canal`
    - `!configurar-saida #canal`
@@ -78,7 +83,7 @@ Os banners ficam em `assets/banners/`, na raiz do projeto, e aparecem diretament
    - `!teste-boasvindas`
    - `!teste-saida`
    - `!teste-booster [@membro]` — publica uma notificação de teste no mural, marcada claramente como teste.
-5. Na primeira inicialização, a Roxy publica o banner nos dois canais de apoio. Use `!painel-boosters` com **Gerenciar Servidor** para substituir e atualizar os dois painéis.
+5. Use `!painel-vantagens` para enviar ou atualizar o painel de vantagens. O comando tem intervalo de 15 segundos. O cabeçalho do mural de impulsos é publicado sozinho na primeira inicialização.
 6. Novos impulsos são registrados automaticamente no mural. `!config-roxy` mostra os canais e `!ajuda-roxy` lista os comandos.
 
 Os comandos de configuração e teste pedem a permissão **Gerenciar Servidor**. O prefixo padrão é `!` e pode ser alterado por `COMMAND_PREFIX`.
@@ -122,8 +127,6 @@ Na primeira inicialização, o bot cria as tabelas necessárias no banco.
 - `guild_settings`: canal de entrada, canal de saída e textos personalizáveis por servidor.
 - `member_events`: registros de entrada e saída com servidor, membro, nome exibido e horário.
 - `panel_publications`: IDs das mensagens fixas de apoio, para impedir que os painéis se repitam após reinícios.
-
-Os módulos de Booster ficam separados: `vantagensbooster.py` monta o painel de vantagens; `notificarbooster.py` registra impulsos e envia `!teste-booster`.
 
 Os textos padrão ficam nos cogs. Os campos `welcome_template` e `leave_template` guardam as personalizações por servidor. Na inicialização, o bot limpa os textos padrão de versões anteriores e preserva os personalizados.
 

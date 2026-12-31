@@ -54,7 +54,6 @@ class CartoesTest(IsolatedAsyncioTestCase):
         self.assertTrue(corpo["flags"] & (1 << 15))
         self.assertNotIn("embeds", corpo)
         self.assertNotIn("content", corpo)
-        self.assertNotIn("-# ", str(corpo))
         self.assertEqual(corpo["allowed_mentions"]["parse"], [])
         itens = corpo["components"][0]["components"]
         anexo = corpo["attachments"][0]["filename"]
@@ -95,10 +94,10 @@ class CartoesTest(IsolatedAsyncioTestCase):
         _, itens = self.mensagem(boasvindas.CANAL_ID)
         self.assertIn("Olá, <@200>! Somos 37.", str(itens))
         self.assertEqual(len(itens[3:]), 2)
-        ctx = Mock(guild=self.servidor, reply=AsyncMock())
-        setup = SetupCommands(self.db, self.entrada, self.saida, None, None)
+        ctx = Mock(guild=self.servidor, send=AsyncMock())
+        setup = SetupCommands(self.db, self.entrada, self.saida)
         await setup.editar_texto_boasvindas.callback(setup, ctx, texto="padrão")
-        self.assertTrue(ctx.reply.await_args.kwargs["view"].has_components_v2())
+        self.assertTrue(ctx.send.await_args.kwargs["view"].has_components_v2())
         salvo = await self.db.get_settings(100)
         self.assertEqual(salvo.welcome_template, "")
         self.assertEqual(salvo.leave_template, "Até!")

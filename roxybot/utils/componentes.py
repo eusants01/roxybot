@@ -47,8 +47,10 @@ def criar_cartao_membro(
 
 async def responder(ctx: commands.Context, texto: str, *, titulo: str | None = None) -> None:
     """Responde a um comando sem notificar ninguém."""
-    await ctx.reply(
+    await ctx.send(
         view=criar_aviso(texto, titulo=titulo),
+        # Se a mensagem do comando já foi apagada, responde sem a referência.
+        reference=ctx.message.to_reference(fail_if_not_exists=False),
         mention_author=False,
         allowed_mentions=discord.AllowedMentions.none(),
     )

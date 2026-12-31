@@ -1,8 +1,5 @@
 """Comandos de configuração, personalização e teste."""
 
-import logging
-import math
-
 import discord
 from discord.ext import commands
 
@@ -14,8 +11,6 @@ from . import saida as cog_saida
 from . import vantagensbooster as cog_vantagensbooster
 from .boasvindas import BoasVindas
 from .saida import Saida
-
-log = logging.getLogger(__name__)
 
 
 class SetupCommands(commands.Cog):
@@ -30,19 +25,6 @@ class SetupCommands(commands.Cog):
         self.database = database
         self.boasvindas = boasvindas
         self.saida = saida
-        self._comandos_por_usuario = commands.CooldownMapping.from_cooldown(
-            2, 5.0, commands.BucketType.user
-        )
-
-    async def cog_check(self, ctx: commands.Context) -> bool:
-        """Segura rajadas de comandos sem bloquear o restante do bot."""
-        bucket = self._comandos_por_usuario.get_bucket(ctx.message)
-        retry_after = bucket.update_rate_limit()
-        if retry_after:
-            raise commands.CommandOnCooldown(
-                bucket, retry_after, commands.BucketType.user
-            )
-        return True
 
     @commands.command(name="configurar-boasvindas")
     @commands.guild_only()
@@ -90,14 +72,13 @@ class SetupCommands(commands.Cog):
     @commands.guild_only()
     @commands.has_guild_permissions(manage_guild=True)
     async def testar_boasvindas(
-        self, ctx: commands.Context, membro: discord.Member | None = None
+        self, ctx: commands.Context, membro: discord.Member = commands.Author
     ) -> None:
-        alvo = membro or ctx.author
-        enviado = await self.boasvindas.enviar(alvo)
+        enviado = await self.boasvindas.enviar(membro)
         resposta = (
             "Teste real enviado no canal de boas-vindas configurado."
             if enviado
-            else "Não consegui enviar. Confira o canal em `!configurar-boasvindas #canal` e minhas permissões nele."
+            else f"Não consegui enviar. Confira o canal em `{ctx.clean_prefix}configurar-boasvindas #canal` e minhas permissões nele."
         )
         await responder(ctx, resposta)
 
@@ -105,14 +86,13 @@ class SetupCommands(commands.Cog):
     @commands.guild_only()
     @commands.has_guild_permissions(manage_guild=True)
     async def testar_saida(
-        self, ctx: commands.Context, membro: discord.Member | None = None
+        self, ctx: commands.Context, membro: discord.Member = commands.Author
     ) -> None:
-        alvo = membro or ctx.author
-        enviado = await self.saida.enviar(alvo)
+        enviado = await self.saida.enviar(membro)
         resposta = (
             "Teste real enviado no canal de saída configurado."
             if enviado
-            else "Não consegui enviar. Confira o canal em `!configurar-saida #canal` e minhas permissões nele."
+            else f"Não consegui enviar. Confira o canal em `{ctx.clean_prefix}configurar-saida #canal` e minhas permissões nele."
         )
         await responder(ctx, resposta)
 
@@ -134,51 +114,25 @@ class SetupCommands(commands.Cog):
             titulo="Configuração da Roxy",
         )
 
-    async def cog_command_error(self, ctx: commands.Context, erro: commands.CommandError) -> None:
-        if isinstance(erro, commands.CommandOnCooldown):
-            segundos = max(1, math.ceil(erro.retry_after))
-            await responder(ctx, f"Aguarde **{segundos}s** antes de usar outro comando novamente.")
-            return
-        if isinstance(erro, commands.MissingPermissions):
-            await responder(
-                ctx,
-                "Só alguém com **Gerenciar Servidor** pode alterar essa configuração.",
-            )
-            return
-        if isinstance(erro, commands.MissingRequiredArgument):
-            await responder(ctx, "Informe o canal ou texto. Consulte `!ajuda-roxy`.")
-            return
-        if isinstance(erro, commands.BadArgument):
-            await responder(
-                ctx,
-                "Não reconheci esse canal ou membro. Mencione um canal de texto ou membro válido.",
-            )
-            return
-        if isinstance(erro, commands.NoPrivateMessage):
-            return
-        log.error(
-            "Falha em comando de configuração da Roxy: %s",
-            erro,
-            exc_info=(type(erro), erro, erro.__traceback__),
-        )
-        await responder(ctx, "Ocorreu um erro ao salvar essa configuração. Tente novamente.")
-
     @commands.command(name="ajuda-roxy")
     @commands.guild_only()
     async def ajuda_roxy(self, ctx: commands.Context) -> None:
+        p = ctx.clean_prefix
         await responder(
             ctx,
-            "`!configurar-boasvindas #canal` — escolhe o canal de entrada\n"
-            "`!configurar-saida #canal` — escolhe o canal de saída\n"
-            "`!teste-boasvindas [@membro]` — envia um teste real\n"
-            "`!teste-saida [@membro]` — envia um teste real\n"
-            "`!teste-booster [@membro]` — envia um teste real ao mural de impulsos\n"
-            "`!texto-boasvindas <texto>` — personaliza a mensagem\n"
-            "`!texto-saida <texto>` — personaliza a mensagem\n"
-            "`!painel-vantagens` — publica somente o painel de vantagens\n"
-            "`!painel-boosters` — atalho para `!painel-vantagens`\n"
-            "Use `padrão` no lugar do texto para restaurar a mensagem original.\n"
-            "`!config-roxy` — mostra canais e contagem registrada\n\n"
-            "Placeholders: `{user}`, `{user_name}`, `{server}`, `{member_count}`.",
+            "**Canais**\n"
+            f"`{p}configurar-boasvindas #canal` — escolhe o canal de entrada\n"
+            f"`{p}configurar-saida #canal` — escolhe o canal de saída\n"
+            f"`{p}config-roxy` — mostra os canais e a contagem registrada\n\n"
+            "**Mensagens**\n"
+            f"`{p}texto-boasvindas <texto>` — personaliza a entrada\n"
+            f"`{p}texto-saida <texto>` — personaliza a saída\n"
+            "-# Use `padrão` como texto para restaurar a mensagem original.\n"
+            "-# Campos: `{user}`, `{user_name}`, `{server}`, `{member_count}`.\n\n"
+            "**Boosters**\n"
+            f"`{p}painel-vantagens` — envia ou atualiza o painel de vantagens\n\n"
+            "**Testes**\n"
+            f"`{p}teste-boasvindas [@membro]`, `{p}teste-saida [@membro]`, "
+            f"`{p}teste-booster [@membro]`",
             titulo="Comandos da Roxy",
         )

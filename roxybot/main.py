@@ -1,10 +1,13 @@
 import asyncio
 import logging
+import signal
+import sys
 
 import discord
 from discord.ext import commands
 
 from .cogs.boasvindas import BoasVindas
+from .cogs.erros import Erros
 from .cogs.notificarbooster import NotificarBooster
 from .cogs.presenca import Presenca
 from .cogs.saida import Saida
@@ -13,10 +16,13 @@ from .cogs.vantagensbooster import VantagensBooster
 from .config import load_config
 from .database import Database
 
+# Em stdout: no Railway, tudo que sai em stderr aparece como erro.
 logging.basicConfig(
+    stream=sys.stdout,
     level=logging.INFO,
     format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
 )
+log = logging.getLogger("roxybot")
 
 
 class RoxyBot(commands.Bot):
@@ -29,29 +35,30 @@ class RoxyBot(commands.Bot):
             command_prefix=commands.when_mentioned_or(prefix),
             intents=intents,
             help_command=None,
+            case_insensitive=True,
+            strip_after_prefix=True,
         )
         self.database = database
+        self.prefixo = prefix
 
     async def setup_hook(self) -> None:
         boasvindas = BoasVindas(self.database)
         saida = Saida(self.database)
-        vantagens_booster = VantagensBooster(self, self.database)
-        notificar_booster = NotificarBooster(self, self.database)
+        await self.add_cog(Erros(self))
         await self.add_cog(boasvindas)
         await self.add_cog(saida)
-        await self.add_cog(vantagens_booster)
-        await self.add_cog(notificar_booster)
-        await self.add_cog(
-            SetupCommands(
-                self.database,
-                boasvindas,
-                saida,
-            )
-        )
+        await self.add_cog(VantagensBooster(self.database))
+        await self.add_cog(NotificarBooster(self, self.database))
+        await self.add_cog(SetupCommands(self.database, boasvindas, saida))
         await self.add_cog(Presenca(self))
 
     async def on_ready(self) -> None:
-        logging.getLogger("roxybot").info("Roxy conectada como %s", self.user)
+        log.info(
+            "Roxy conectada como %s, com %s comandos no prefixo %s",
+            self.user,
+            len(self.commands),
+            self.prefixo,
+        )
 
 
 async def run_bot() -> None:
@@ -64,11 +71,26 @@ async def run_bot() -> None:
     database = Database(config.database_url)
     await database.initialize()
     bot = RoxyBot(database, config.command_prefix)
+    encerrar_com_sigterm()
     try:
         await bot.start(config.discord_token)
+    except asyncio.CancelledError:
+        log.info("Encerrando a Roxy.")
     finally:
         await bot.close()
         await database.close()
+
+
+def encerrar_com_sigterm() -> None:
+    """Desconecta assim que a hospedagem pede.
+
+    Sem isso, a versão antiga continua online durante o deploy e responde junto com a nova.
+    """
+    tarefa = asyncio.current_task()
+    try:
+        asyncio.get_running_loop().add_signal_handler(signal.SIGTERM, tarefa.cancel)
+    except NotImplementedError:
+        pass  # O Windows não oferece este recurso; lá, use Ctrl+C.
 
 
 def main() -> None:

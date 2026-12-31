@@ -1,98 +1,60 @@
-"""Envio e atualização dos painéis fixos de apoio do Connect Club."""
+"""Banner Booster e publicação de painéis fixos, sem duplicar mensagens."""
 
 import logging
 from collections.abc import Callable
 
 import discord
-from discord.ext import commands
 
 from ..database import Database
 from .envio import PASTA_BANNERS
 
 log = logging.getLogger(__name__)
-BANNER_BOOSTERS = PASTA_BANNERS / "boosters.png"
+
+# Usado no painel de vantagens, no mural e em cada aviso de impulso.
+BANNER_BOOSTERS = PASTA_BANNERS / "boosters.jpg"
 
 
-async def publicar_painel_booster(
-    bot: commands.Bot,
+async def publicar_painel(
+    canal: discord.TextChannel | discord.Thread,
     database: Database,
-    canal_id: int,
     criar_layout: Callable[[str], discord.ui.LayoutView],
     *,
-    substituir: bool,
+    atualizar: bool,
 ) -> bool:
-    """Publica um painel V2 e persiste seu ID para evitar duplicatas."""
+    """Publica o painel ou reaproveita o que já existe no canal.
+
+    Com `atualizar=True`, edita a mensagem existente. Com `False`, só publica se
+    ela ainda não existir.
+    """
     if not BANNER_BOOSTERS.is_file():
         log.error("Banner Booster não encontrado: %s", BANNER_BOOSTERS)
         return False
 
-    canal = bot.get_channel(canal_id)
-    if canal is None:
-        try:
-            canal = await bot.fetch_channel(canal_id)
-        except discord.HTTPException:
-            log.exception("Não foi possível acessar o canal %s", canal_id)
-            return False
-    if not isinstance(canal, (discord.TextChannel, discord.Thread)):
-        log.error("O canal %s não aceita mensagens de texto", canal_id)
-        return False
-
-    mensagem_anterior = None
-    id_anterior = await database.get_panel_message_id(canal_id)
-    if id_anterior is not None:
-        try:
-            mensagem_anterior = await canal.fetch_message(id_anterior)
-        except discord.NotFound:
-            mensagem_anterior = None
-        except discord.HTTPException:
-            log.exception("Não foi possível localizar o painel salvo no canal %s", canal_id)
-            return False
-        if mensagem_anterior is not None and not substituir:
-            return True
-
-    nome_arquivo = BANNER_BOOSTERS.name
-    arquivo = discord.File(BANNER_BOOSTERS, filename=nome_arquivo)
-    layout = criar_layout(f"attachment://{nome_arquivo}")
-
-    # Editar a mensagem que já existe evita acumular painéis e não exige
-    # Manage Messages para apagar a versão anterior.
-    if mensagem_anterior is not None:
-        try:
-            await mensagem_anterior.edit(
-                content=None,
-                embeds=[],
-                attachments=[arquivo],
-                view=layout,
-                allowed_mentions=discord.AllowedMentions.none(),
-            )
-            return True
-        except discord.NotFound:
-            # A mensagem pode ter sido apagada entre o fetch e o edit.
-            arquivo.close()
-            arquivo = discord.File(BANNER_BOOSTERS, filename=nome_arquivo)
-            layout = criar_layout(f"attachment://{nome_arquivo}")
-        except discord.HTTPException:
-            log.exception("Falha ao atualizar o painel salvo no canal %s", canal_id)
-            return False
-
+    url_banner = f"attachment://{BANNER_BOOSTERS.name}"
+    sem_mencoes = discord.AllowedMentions.none()
     try:
-        mensagem_nova = await canal.send(
-            view=layout,
-            files=[arquivo],
-            allowed_mentions=discord.AllowedMentions.none(),
+        id_salvo = await database.get_panel_message_id(canal.id)
+        if id_salvo is not None:
+            try:
+                existente = await canal.fetch_message(id_salvo)
+                if atualizar:
+                    await existente.edit(
+                        attachments=[discord.File(BANNER_BOOSTERS)],
+                        view=criar_layout(url_banner),
+                        allowed_mentions=sem_mencoes,
+                    )
+                return True
+            except discord.NotFound:
+                log.info("O painel do canal %s foi apagado. Vou publicar outro.", canal.id)
+
+        nova = await canal.send(
+            view=criar_layout(url_banner),
+            file=discord.File(BANNER_BOOSTERS),
+            allowed_mentions=sem_mencoes,
         )
     except discord.HTTPException:
-        log.exception("Falha ao publicar o painel Booster no canal %s", canal_id)
+        log.exception("Falha ao publicar o painel no canal %s", canal.id)
         return False
 
-    try:
-        await database.save_panel_message_id(canal_id, mensagem_nova.id)
-    except Exception:
-        log.exception("Painel enviado, mas não consegui salvar sua mensagem no banco")
-        try:
-            await mensagem_nova.delete()
-        except discord.HTTPException:
-            log.exception("Não consegui remover o painel sem registro no banco")
-        return False
-
+    await database.save_panel_message_id(canal.id, nova.id)
     return True

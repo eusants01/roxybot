@@ -1,9 +1,13 @@
+import logging
 from hashlib import sha256
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
 from .models import Base, GuildSettings, MemberEvent, PanelPublication
+
+log = logging.getLogger(__name__)
 
 # SHA-256 dos textos padrão que versões anteriores gravavam no banco.
 # Quem ainda tem um deles volta a usar a MENSAGEM do cog; textos personalizados ficam.
@@ -43,12 +47,8 @@ class Database:
     async def get_settings(self, guild_id: int) -> GuildSettings:
         async with self.sessions() as session:
             settings = await session.get(GuildSettings, guild_id)
-            if settings is None:
-                settings = GuildSettings(guild_id=guild_id)
-                session.add(settings)
-                await session.commit()
-                await session.refresh(settings)
-            return settings
+        # Só grava quando alguém configura algo; ler não cria registro.
+        return settings or GuildSettings(guild_id=guild_id, welcome_template="", leave_template="")
 
     async def update_settings(self, guild_id: int, **values: object) -> GuildSettings:
         async with self.sessions() as session:
@@ -67,18 +67,21 @@ class Database:
     async def record_event(
         self, *, guild_id: int, member_id: int, event_type: str, display_name: str
     ) -> None:
+        """Registra entrada ou saída. Uma falha aqui não impede o envio da mensagem."""
         if event_type not in {"join", "leave"}:
             raise ValueError("event_type precisa ser 'join' ou 'leave'")
-        async with self.sessions() as session:
-            session.add(
-                MemberEvent(
-                    guild_id=guild_id,
-                    member_id=member_id,
-                    event_type=event_type,
-                    display_name=display_name[:100],
-                )
-            )
-            await session.commit()
+        evento = MemberEvent(
+            guild_id=guild_id,
+            member_id=member_id,
+            event_type=event_type,
+            display_name=display_name[:100],
+        )
+        try:
+            async with self.sessions() as session:
+                session.add(evento)
+                await session.commit()
+        except (SQLAlchemyError, OSError):
+            log.exception("Falha ao registrar %s do membro %s", event_type, member_id)
 
     async def event_counts(self, guild_id: int) -> tuple[int, int]:
         async with self.sessions() as session:
