@@ -7,6 +7,7 @@ import discord
 from discord.ext import commands
 
 from .cogs.boasvindas import BoasVindas
+from .cogs.conversa import Conversa
 from .cogs.erros import Erros
 from .cogs.notificarbooster import NotificarBooster
 from .cogs.presenca import Presenca
@@ -26,7 +27,7 @@ log = logging.getLogger("roxybot")
 
 
 class RoxyBot(commands.Bot):
-    def __init__(self, database: Database, prefix: str) -> None:
+    def __init__(self, database: Database, prefix: str, openai_key: str = "") -> None:
         intents = discord.Intents.default()
         intents.members = True
         intents.message_content = True
@@ -40,6 +41,7 @@ class RoxyBot(commands.Bot):
         )
         self.database = database
         self.prefixo = prefix
+        self.openai_key = openai_key
 
     async def setup_hook(self) -> None:
         boasvindas = BoasVindas(self.database)
@@ -51,6 +53,7 @@ class RoxyBot(commands.Bot):
         await self.add_cog(NotificarBooster(self, self.database))
         await self.add_cog(SetupCommands(self.database, boasvindas, saida))
         await self.add_cog(Presenca(self))
+        await self.add_cog(Conversa(self, self.database, self.openai_key))
 
     async def on_ready(self) -> None:
         log.info(
@@ -70,7 +73,7 @@ async def run_bot() -> None:
 
     database = Database(config.database_url)
     await database.initialize()
-    bot = RoxyBot(database, config.command_prefix)
+    bot = RoxyBot(database, config.command_prefix, config.openai_key)
     encerrar_com_sigterm()
     try:
         await bot.start(config.discord_token)

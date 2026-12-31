@@ -21,6 +21,7 @@ Os textos personalizados continuam valendo. Para voltar aos textos desta versão
 | Saída | `1567222080393711616` | Mostra o banner e o nome de quem saiu, sem notificações. |
 | Call 24h | `1588289940846940270` | Entra com o microfone e o áudio desativados. |
 | Mural de impulsos | `1588246830645383360` | Mostra o banner e avisa cada novo impulso, também com o banner. |
+| Gerência | `1569747324840841436` | Único canal onde a Roxy conversa com IA. |
 | Benefícios Booster | `1588280258669445274` | Recebe o painel de vantagens enviado por `!painel-vantagens`. |
 
 Os botões abrem os canais no Discord. Para cada destaque aparecer, o canal precisa existir no servidor. Dê aos novos membros acesso aos dois canais.
@@ -52,11 +53,19 @@ roxybot/
       presenca.py           # call e status rotativo
       vantagensbooster.py   # painel de benefícios dos dois níveis
       notificarbooster.py   # mural, avisos de impulso e teste
+      conversa.py           # quando ela responde, canais, chefes e teto de gasto
       erros.py              # resposta para qualquer erro de comando
       setup.py              # configuração e comandos gerais
+    ia/
+      personalidade.py      # quem ela é, como fala e seus limites
+      conhecimento.py       # o que ela sabe do servidor
+      ferramentas.py        # o que ela consegue fazer na conversa
+      memoria.py            # lembranças, rancor, resumos, lembretes e gastos
+      cerebro.py            # OpenAI: modelos, cache, custo e falhas
     utils/
       componentes.py        # cartões em Componentes V2
       envio.py              # envio de boas-vindas e saída
+      texto.py              # leitura e divisão de mensagens
       paineis_booster.py    # banner Booster e publicação dos painéis
     config.py               # variáveis de ambiente
     database.py             # sessões e operações com o banco
@@ -71,6 +80,25 @@ Os banners ficam somente em `assets/banners/`, na raiz do projeto. O `boosters.j
 O painel de vantagens só é enviado por `!painel-vantagens`. Se ele já existir no canal, o comando atualiza a mensagem em vez de publicar outra.
 
 Não crie tratamento de erro dentro dos cogs: `cogs/erros.py` responde por todos os comandos.
+
+## Conversar com a Roxy
+
+A Roxy responde no canal da gerência quando alguém diz o nome dela, a menciona ou responde uma mensagem dela. Depois de responder, ela continua ouvindo a mesma pessoa por 90 segundos.
+
+1. No Railway, abra **Roxy Bot > Variables** e crie `OPENAI_API_KEY`. Nunca coloque a chave no código: este repositório é público.
+2. Opcional: `ROXY_ORCAMENTO_DIA` muda o teto diário de gasto, em dólar. O padrão é 2. Com 75% gastos, ela para de usar o modelo mais caro; com 100%, para de responder até o dia seguinte.
+
+| Para | Faça |
+| --- | --- |
+| Ensinar algo do servidor | Sants ou Queiroz: “Roxy, aprende que o evento é toda sexta às 20h” |
+| Ver ou apagar ensinamentos | `!ensinamentos` ou `!ensinamentos apagar número` |
+| Ver estado, gasto e última falha | `!roxy-ia` |
+| Ligar ou desligar a conversa | Sants ou Queiroz: `!roxy-ia ligar` ou `!roxy-ia desligar` |
+| Ver, apagar ou desligar as próprias lembranças | `!memorias`, `!memorias apagar` ou `!memorias desligar` |
+| Liberar outro canal | Acrescente o ID em `CANAIS`, em `cogs/conversa.py` |
+| Mudar o jeito dela | Edite `PERSONALIDADE`, em `ia/personalidade.py` |
+
+Vão para a OpenAI as mensagens dirigidas a ela, os anexos delas, a mensagem respondida, as lembranças de quem fala e os resumos de conversas anteriores. As outras mensagens do canal só vão quando alguém pede para ela ler ou resumir o que rolou. As conversas ficam três dias no banco; depois, restam só os resumos.
 
 ## Configurar no Discord
 
@@ -126,6 +154,7 @@ Na primeira inicialização, o bot cria as tabelas necessárias no banco.
 
 - `guild_settings`: canal de entrada, canal de saída e textos personalizáveis por servidor.
 - `member_events`: registros de entrada e saída com servidor, membro, nome exibido e horário.
+- `ia_*`: memória, vínculos, ensinamentos, lembretes e gastos da conversa.
 - `panel_publications`: IDs das mensagens fixas de apoio, para impedir que os painéis se repitam após reinícios.
 
 Os textos padrão ficam nos cogs. Os campos `welcome_template` e `leave_template` guardam as personalizações por servidor. Na inicialização, o bot limpa os textos padrão de versões anteriores e preserva os personalizados.

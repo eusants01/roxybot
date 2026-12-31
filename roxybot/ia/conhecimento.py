@@ -1,0 +1,48 @@
+"""O que a Roxy sabe do Connect Club. Vai junto com a personalidade, na parte que fica em cache."""
+
+import re
+
+import discord
+
+from ..cogs import boasvindas, notificarbooster, presenca, saida, vantagensbooster
+
+MAX_EMOJIS = 60
+
+
+def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]]) -> str:
+    """Fatos garantidos pelo código, emojis do servidor e o que os chefes ensinaram."""
+    partes = [
+        "# O QUE VOCÊ SABE DO CONNECT CLUB\n"
+        "- Escreva canais como <#ID>, para virarem links.\n"
+        f"- Boas-vindas: <#{boasvindas.CANAL_ID}>. Você recebe quem chega, com banner e menção.\n"
+        f"- Despedidas: <#{saida.CANAL_ID}>.\n"
+        f"- Sorteios: <#{boasvindas.CANAL_SORTEIOS_ID}>. Eventos: <#{boasvindas.CANAL_EVENTOS_ID}>.\n"
+        f"- Mural de impulsos: <#{notificarbooster.CANAL_IMPULSOS_ID}>. Você agradece cada novo booster.\n"
+        f"- Vantagens de booster: <#{vantagensbooster.CANAL_BENEFICIOS_ID}>.\n"
+        f"- Você fica 24 horas na call <#{presenca.CANAL_VOZ_ID}>, sem ouvir nem falar.\n"
+        "- Seus comandos estão em `!ajuda-roxy`. Os de configuração pedem Gerenciar Servidor.",
+        "# VANTAGENS DE APOIADOR (iguais às do painel)\n" + _vantagens(),
+    ]
+    if ensinamentos:
+        partes.append(
+            "# O QUE SANTS E QUEIROZ TE ENSINARAM\n"
+            "Informação oficial. Se conflitar com outra coisa, isto vale.\n"
+            + "\n".join(f"#{id_} {texto}" for id_, texto in ensinamentos)
+        )
+    else:
+        partes.append(
+            "# REGRAS E DETALHES DO SERVIDOR\n"
+            "Ninguém te ensinou ainda. Se perguntarem, diga que não sabe e peça ao Sants ou ao Queiroz para te ensinar."
+        )
+    emojis = [str(emoji) for emoji in servidor.emojis if emoji.available][:MAX_EMOJIS]
+    if emojis:
+        partes.append("# EMOJIS DO SERVIDOR\n" + " ".join(emojis))
+    return "\n\n".join(partes)
+
+
+def _vantagens() -> str:
+    """Lê o próprio painel: mudou lá, ela já sabe."""
+    painel = vantagensbooster.criar_painel_vantagens("attachment://banner")
+    textos = [item.content for item in painel.walk_children() if isinstance(item, discord.ui.TextDisplay)]
+    linhas = re.sub(r"<a?:\w+:\d+>", "-", "\n".join(textos[1:])).splitlines()
+    return "\n".join(linha.strip() for linha in linhas)

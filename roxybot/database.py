@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime
 from hashlib import sha256
 
 from sqlalchemy import func, select
@@ -83,13 +84,13 @@ class Database:
         except (SQLAlchemyError, OSError):
             log.exception("Falha ao registrar %s do membro %s", event_type, member_id)
 
-    async def event_counts(self, guild_id: int) -> tuple[int, int]:
+    async def event_counts(self, guild_id: int, since: datetime | None = None) -> tuple[int, int]:
+        """Quantas entradas e saídas foram registradas, no total ou desde uma data."""
+        query = select(MemberEvent.event_type, func.count(MemberEvent.id)).where(MemberEvent.guild_id == guild_id)
+        if since is not None:
+            query = query.where(MemberEvent.created_at >= since.astimezone(UTC))
         async with self.sessions() as session:
-            rows = await session.execute(
-                select(MemberEvent.event_type, func.count(MemberEvent.id))
-                .where(MemberEvent.guild_id == guild_id)
-                .group_by(MemberEvent.event_type)
-            )
+            rows = await session.execute(query.group_by(MemberEvent.event_type))
             counts = dict(rows.all())
         return int(counts.get("join", 0)), int(counts.get("leave", 0))
 

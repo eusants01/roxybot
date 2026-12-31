@@ -1,0 +1,289 @@
+"""O que a Roxy consegue fazer durante a conversa. O modelo pede; este código confere e executa."""
+
+import logging
+import time
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
+
+import discord
+from sqlalchemy.exc import SQLAlchemyError
+
+from ..database import Database
+from ..utils.texto import nome_limpo, texto_da_mensagem
+from .memoria import DIA, Memoria
+
+log = logging.getLogger(__name__)
+FUSO = ZoneInfo("America/Sao_Paulo")
+
+BUSCA_WEB = {
+    "type": "web_search",
+    "search_context_size": "low",
+    "user_location": {"type": "approximate", "country": "BR", "timezone": "America/Sao_Paulo"},
+}
+
+
+def _ferramenta(nome: str, descricao: str, **campos: dict) -> dict:
+    return {
+        "type": "function",
+        "name": nome,
+        "description": descricao,
+        "strict": True,
+        "parameters": {
+            "type": "object",
+            "properties": campos,
+            "required": list(campos),
+            "additionalProperties": False,
+        },
+    }
+
+
+def _campo(tipo, descricao: str, **extra) -> dict:
+    return {"type": tipo, "description": descricao, **extra}
+
+
+FERRAMENTAS = [
+    BUSCA_WEB,
+    _ferramenta(
+        "lembrar",
+        "Guarda um fato leve e duradouro que a pessoa contou sobre si mesma.",
+        fato=_campo("string", "Frase curta em terceira pessoa."),
+        substitui=_campo(["integer", "null"], "Número da lembrança que este fato corrige, ou null."),
+    ),
+    _ferramenta(
+        "esquecer",
+        "Apaga uma lembrança de quem está falando, quando a pessoa pedir.",
+        numero=_campo("integer", "Número da lembrança no contexto."),
+    ),
+    _ferramenta(
+        "buscar_memorias",
+        "Procura em conversas antigas deste canal e nas lembranças de quem está falando.",
+        assunto=_campo("string", "O assunto, em poucas palavras."),
+    ),
+    _ferramenta(
+        "aprender",
+        "Guarda para sempre uma informação sobre o servidor: regra, cargo, evento, equipe, jeito de funcionar. Só Sants e "
+        "Queiroz podem ensinar.",
+        informacao=_campo("string", "Texto completo e claro, que faça sentido sozinho."),
+        substitui=_campo(["integer", "null"], "Número do ensinamento que este corrige, ou null."),
+    ),
+    _ferramenta(
+        "desaprender",
+        "Apaga um ensinamento sobre o servidor. Só Sants e Queiroz podem pedir.",
+        numero=_campo("integer", "Número do ensinamento."),
+    ),
+    _ferramenta(
+        "criar_lembrete",
+        "Agenda um aviso neste canal para quem está falando. Preencha em_minutos OU quando, e null no outro.",
+        texto=_campo("string", "Do que a pessoa quer ser lembrada, em até 200 caracteres."),
+        em_minutos=_campo(["integer", "null"], "Para pedidos como 'daqui a 20 minutos'."),
+        quando=_campo(["string", "null"], "Data e hora de Brasília, AAAA-MM-DDTHH:MM."),
+    ),
+    _ferramenta(
+        "criar_enquete",
+        "Publica uma enquete do Discord neste canal, quando pedirem.",
+        pergunta=_campo("string", "Até 300 caracteres."),
+        opcoes=_campo("array", "De 2 a 10, com até 55 caracteres.", items={"type": "string"}),
+        horas=_campo("integer", "Duração de 1 a 168. Padrão 24."),
+        multipla=_campo("boolean", "Se cada pessoa pode marcar mais de uma."),
+    ),
+    _ferramenta(
+        "ver_servidor",
+        "Consulta dados atuais do servidor. geral: membros, impulsos e idade. canais: lista por categoria. cargos: cargos e "
+        "quantas pessoas têm. boosters: quem impulsiona. eventos: agenda. movimento: entradas e saídas registradas. "
+        "membro: entrada e cargos de alguém.",
+        assunto=_campo(
+            "string",
+            "O que consultar.",
+            enum=["geral", "canais", "cargos", "boosters", "eventos", "movimento", "membro"],
+        ),
+        membro=_campo(["string", "null"], "Nome, menção ou ID, só para o assunto membro."),
+    ),
+    _ferramenta(
+        "ler_canal",
+        "Lê as últimas mensagens deste canal. Use só quando pedirem um resumo ou perguntarem o que rolou ou foi dito.",
+        quantidade=_campo("integer", "De 10 a 100."),
+    ),
+]
+
+
+@dataclass(slots=True)
+class Ferramentas:
+    """Executa os pedidos do modelo em nome de quem mandou a mensagem."""
+
+    mensagem: discord.Message
+    memoria: Memoria
+    database: Database
+    chefe: bool
+
+    async def executar(self, nome: str, dados: dict) -> str:
+        acoes: dict[str, Callable[[dict], Awaitable[str]]] = {
+            "lembrar": self._lembrar,
+            "esquecer": self._esquecer,
+            "buscar_memorias": self._buscar_memorias,
+            "aprender": self._aprender,
+            "desaprender": self._desaprender,
+            "criar_lembrete": self._criar_lembrete,
+            "criar_enquete": self._criar_enquete,
+            "ver_servidor": self._ver_servidor,
+            "ler_canal": self._ler_canal,
+        }
+        acao = acoes.get(nome)
+        if acao is None:
+            return "Essa ferramenta não existe."
+        try:
+            return await acao(dados)
+        except (SQLAlchemyError, OSError, discord.HTTPException, KeyError, ValueError, TypeError):
+            log.exception("Falha na ferramenta %s da Roxy", nome)
+            return "Falhou. Não diga que deu certo."
+
+    @property
+    def _servidor(self) -> discord.Guild:
+        return self.mensagem.guild
+
+    @property
+    def _pessoa(self) -> int:
+        return self.mensagem.author.id
+
+    async def _lembrar(self, dados: dict) -> str:
+        if not (await self.memoria.vinculo(self._servidor.id, self._pessoa)).memoria:
+            return "Recusado: a pessoa desligou a memória. Ela pode religar com !memorias ligar."
+        return await self.memoria.guardar_fato(
+            self._servidor.id, self._pessoa, dados["fato"], self._pessoa, dados.get("substitui")
+        )
+
+    async def _esquecer(self, dados: dict) -> str:
+        apagou = await self.memoria.apagar_fato(self._servidor.id, self._pessoa, int(dados["numero"]))
+        return "Apagado." if apagou else "Essa pessoa não tem lembrança com esse número."
+
+    async def _buscar_memorias(self, dados: dict) -> str:
+        fatos = await self.memoria.fatos(self._servidor.id, self._pessoa)
+        resumos = await self.memoria.resumos(self.mensagem.channel.id, dados["assunto"], recentes=0, parecidos=6)
+        linhas = [f"Lembrança #{id_}: {texto}" for id_, texto in fatos]
+        linhas += [f"{datetime.fromtimestamp(quando, FUSO):%d/%m/%Y}: {texto}" for quando, texto in resumos]
+        return "\n".join(linhas) or "Nada guardado sobre isso."
+
+    async def _aprender(self, dados: dict) -> str:
+        if not self.chefe:
+            return "Recusado: só Sants e Queiroz podem ensinar sobre o servidor."
+        return await self.memoria.guardar_fato(
+            self._servidor.id, None, dados["informacao"], self._pessoa, dados.get("substitui")
+        )
+
+    async def _desaprender(self, dados: dict) -> str:
+        if not self.chefe:
+            return "Recusado: só Sants e Queiroz podem apagar ensinamentos."
+        apagou = await self.memoria.apagar_fato(self._servidor.id, None, int(dados["numero"]))
+        return "Apagado." if apagou else "Não existe ensinamento com esse número."
+
+    async def _criar_lembrete(self, dados: dict) -> str:
+        texto = " ".join(dados["texto"].split())[:200]
+        agora = datetime.now(FUSO)
+        if dados.get("em_minutos") is not None:
+            quando = agora + timedelta(minutes=min(int(dados["em_minutos"]), 527_040))
+        elif dados.get("quando"):
+            quando = datetime.fromisoformat(dados["quando"]).replace(tzinfo=FUSO)
+        else:
+            return "Faltou o horário. Pergunte à pessoa."
+        if not texto:
+            return "Faltou o assunto. Pergunte à pessoa."
+        if not agora < quando <= agora + timedelta(days=366):
+            return "Recusado: a data já passou ou está a mais de um ano. Confira com a pessoa."
+        criado = await self.memoria.criar_lembrete(
+            self._servidor.id, self.mensagem.channel.id, self._pessoa, texto, int(quando.timestamp())
+        )
+        if not criado:
+            return "Recusado: essa pessoa já tem 10 lembretes na fila."
+        return f"Lembrete criado para {quando:%d/%m/%Y às %H:%M}. O aviso sai neste canal."
+
+    async def _criar_enquete(self, dados: dict) -> str:
+        canal = self.mensagem.channel
+        if not canal.permissions_for(self.mensagem.author).create_polls:
+            return "Recusado: essa pessoa não pode criar enquetes neste canal."
+        if not canal.permissions_for(self._servidor.me).create_polls:
+            return "Recusado: me falta a permissão Criar enquetes neste canal."
+        opcoes = list(dict.fromkeys(" ".join(opcao.split())[:55] for opcao in dados["opcoes"]))
+        opcoes = [opcao for opcao in opcoes if opcao][:10]
+        pergunta = " ".join(dados["pergunta"].split())[:300]
+        if len(opcoes) < 2 or not pergunta:
+            return "Recusado: preciso de uma pergunta e de pelo menos duas opções diferentes."
+        horas = min(168, max(1, int(dados["horas"])))
+        enquete = discord.Poll(pergunta, duration=timedelta(hours=horas), multiple=bool(dados["multipla"]))
+        for opcao in opcoes:
+            enquete.add_answer(text=opcao)
+        await canal.send(poll=enquete)
+        return "Enquete publicada no canal."
+
+    async def _ver_servidor(self, dados: dict) -> str:
+        servidor, assunto = self._servidor, dados["assunto"]
+        if assunto == "geral":
+            bots = sum(membro.bot for membro in servidor.members)
+            return (
+                f"{servidor.name}: {servidor.member_count} membros, sendo {bots} bots. Impulsos: "
+                f"{servidor.premium_subscription_count} (nível {servidor.premium_tier}). "
+                f"Criado em {servidor.created_at:%d/%m/%Y}. Dono: {servidor.owner or 'desconhecido'}."
+            )
+        if assunto == "canais":
+            linhas = []
+            for categoria, canais in servidor.by_category():
+                visiveis = [c for c in canais if c.permissions_for(self.mensagem.author).view_channel]
+                if visiveis:
+                    nomes = ", ".join(f"{canal.name} <#{canal.id}>" for canal in visiveis)
+                    linhas.append(f"{categoria.name if categoria else 'Sem categoria'}: {nomes}")
+            return "\n".join(linhas)[:6000]
+        if assunto == "cargos":
+            cargos = [cargo for cargo in reversed(servidor.roles) if not cargo.is_default() and not cargo.managed]
+            return "\n".join(f"{cargo.name}: {len(cargo.members)}" for cargo in cargos)[:5000] or "Nenhum cargo."
+        if assunto == "boosters":
+            boosters = sorted(servidor.premium_subscribers, key=lambda membro: membro.premium_since)
+            linhas = [f"{nome_limpo(m)}, desde {m.premium_since:%d/%m/%Y}" for m in boosters]
+            return "\n".join(linhas)[:5000] or "Ninguém está impulsionando agora."
+        if assunto == "eventos":
+            eventos = sorted(servidor.scheduled_events, key=lambda evento: evento.start_time)
+            linhas = [f"{e.name}: {e.start_time.astimezone(FUSO):%d/%m/%Y às %H:%M}" for e in eventos]
+            return "\n".join(linhas) or "Nenhum evento agendado no Discord."
+        if assunto == "movimento":
+            linhas = []
+            for nome, dias in (("Últimas 24 horas", 1), ("Últimos 7 dias", 7), ("Últimos 30 dias", 30)):
+                desde = datetime.fromtimestamp(time.time() - dias * DIA, FUSO)
+                entradas, saidas = await self.database.event_counts(servidor.id, desde)
+                linhas.append(f"{nome}: {entradas} entradas, {saidas} saídas")
+            return "\n".join(linhas) + "\nO registro começou em 31/12/2026."
+        if assunto == "membro":
+            return self._ver_membro((dados.get("membro") or "").strip())
+        return "Assunto desconhecido."
+
+    def _ver_membro(self, busca: str) -> str:
+        if not busca:
+            return "Faltou dizer qual membro."
+        numero = busca.strip("<@!>")
+        if numero.isdigit():
+            achados = [membro for membro in [self._servidor.get_member(int(numero))] if membro]
+        else:
+            alvo = busca.lstrip("@").casefold()
+            nomes = [(m, {m.name.casefold(), m.display_name.casefold()}) for m in self._servidor.members]
+            achados = [m for m, opcoes in nomes if alvo in opcoes]
+            achados = achados or [m for m, opcoes in nomes if any(alvo in opcao for opcao in opcoes)]
+        if not achados:
+            return "Não encontrei ninguém com esse nome."
+        if len(achados) > 1:
+            return "Achei mais de uma pessoa: " + ", ".join(f"{nome_limpo(m)} ({m.name})" for m in achados[:10])
+        membro = achados[0]
+        entrou = f"{membro.joined_at.astimezone(FUSO):%d/%m/%Y}" if membro.joined_at else "data desconhecida"
+        cargos = ", ".join(cargo.name for cargo in reversed(membro.roles) if not cargo.is_default()) or "nenhum"
+        return (
+            f"{nome_limpo(membro)} ({membro.name}, ID {membro.id}). Entrou em {entrou}. "
+            f"Conta criada em {membro.created_at:%d/%m/%Y}. Cargos: {cargos}. "
+            f"Booster: {'sim' if membro.premium_since else 'não'}."
+        )
+
+    async def _ler_canal(self, dados: dict) -> str:
+        quantidade = min(100, max(10, int(dados["quantidade"])))
+        linhas = []
+        async for mensagem in self.mensagem.channel.history(limit=quantidade, before=self.mensagem):
+            texto = texto_da_mensagem(mensagem)[:400]
+            if texto:
+                hora = f"{mensagem.created_at.astimezone(FUSO):%d/%m %H:%M}"
+                linhas.append(f"[{hora}] {nome_limpo(mensagem.author)}: {texto}")
+        return "\n".join(reversed(linhas))[-14000:] or "O canal está vazio."

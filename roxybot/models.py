@@ -1,6 +1,17 @@
 from datetime import datetime
 
-from sqlalchemy import BigInteger, CheckConstraint, DateTime, Index, Integer, String, Text, func
+from sqlalchemy import (
+    BigInteger,
+    Boolean,
+    CheckConstraint,
+    DateTime,
+    Float,
+    Index,
+    Integer,
+    String,
+    Text,
+    func,
+)
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
 
@@ -56,3 +67,96 @@ class PanelPublication(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+
+
+# Tabelas da IA (ver ia/memoria.py). Os horários são segundos desde 1970.
+
+
+class IAEstado(Base):
+    """Se a conversa com a Roxy está ligada no servidor."""
+
+    __tablename__ = "ia_estado"
+
+    guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    ligada: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class IAPessoa(Base):
+    """O que a Roxy sente por alguém e se pode guardar lembranças dessa pessoa."""
+
+    __tablename__ = "ia_pessoas"
+
+    guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    carinho: Mapped[int] = mapped_column(Integer, nullable=False)
+    rancor: Mapped[int] = mapped_column(Integer, nullable=False)
+    motivo: Mapped[str] = mapped_column(String(150), nullable=False, default="")
+    memoria: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    rancor_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class IAFato(Base):
+    """Lembrança sobre uma pessoa ou, sem user_id, ensinamento sobre o servidor."""
+
+    __tablename__ = "ia_fatos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True, index=True)
+    texto: Mapped[str] = mapped_column(Text, nullable=False)
+    autor_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class IAFala(Base):
+    """Uma pergunta e a resposta da Roxy. Apagada depois de três dias."""
+
+    __tablename__ = "ia_falas"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    channel_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    nome: Mapped[str] = mapped_column(String(100), nullable=False)
+    pergunta: Mapped[str] = mapped_column(Text, nullable=False)
+    resposta: Mapped[str] = mapped_column(Text, nullable=False)
+    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    resumida: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+
+
+class IAResumo(Base):
+    """Resumo de uma conversa antiga. `pessoas` guarda os IDs entre vírgulas: ,1,2,"""
+
+    __tablename__ = "ia_resumos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    channel_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    pessoas: Mapped[str] = mapped_column(Text, nullable=False)
+    texto: Mapped[str] = mapped_column(Text, nullable=False)
+    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class IALembrete(Base):
+    __tablename__ = "ia_lembretes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    channel_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    texto: Mapped[str] = mapped_column(Text, nullable=False)
+    quando: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+
+
+class IAUso(Base):
+    """Consumo da OpenAI por dia, para respeitar o teto de gasto."""
+
+    __tablename__ = "ia_uso"
+
+    dia: Mapped[str] = mapped_column(String(10), primary_key=True)
+    respostas: Mapped[int] = mapped_column(Integer, nullable=False)
+    entrada: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    cache: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    saida: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    buscas: Mapped[int] = mapped_column(Integer, nullable=False)
+    custo: Mapped[float] = mapped_column(Float, nullable=False)

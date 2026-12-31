@@ -131,6 +131,11 @@ class SetupCommands(commands.Cog):
             "-# Campos: `{user}`, `{user_name}`, `{server}`, `{member_count}`.\n\n"
             "**Boosters**\n"
             f"`{p}painel-vantagens` — envia ou atualiza o painel de vantagens\n\n"
+            "**Conversa** (no canal da gerência)\n"
+            "Me chame pelo nome, me mencione ou responda uma mensagem minha.\n"
+            f"`{p}roxy-ia [ligar|desligar]` — estado, gasto do dia e chave geral\n"
+            f"`{p}memorias [apagar|ligar|desligar]` — o que eu guardo de você\n"
+            f"`{p}ensinamentos [apagar número]` — o que me ensinaram do servidor\n\n"
             "**Testes**\n"
             f"`{p}teste-boasvindas [@membro]`, `{p}teste-saida [@membro]`, "
             f"`{p}teste-booster [@membro]`",

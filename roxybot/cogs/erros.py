@@ -30,6 +30,8 @@ class Erros(commands.Cog):
         """Texto para quem usou o comando, ou None quando não cabe resposta."""
         ajuda = f"`{ctx.clean_prefix}ajuda-roxy`"
         if isinstance(erro, commands.CommandNotFound):
+            if ctx.prefix != self.bot.prefixo:
+                return None  # Mencionaram a Roxy para conversar, não para usar um comando.
             # Outros bots podem usar o mesmo prefixo: só responde se parecer um comando daqui.
             parecidos = get_close_matches(
                 (ctx.invoked_with or "").lower(), self.bot.all_commands, n=1, cutoff=0.75
@@ -51,6 +53,9 @@ class Erros(commands.Cog):
             return "Não encontrei esse membro. Mencione alguém deste servidor."
         if isinstance(erro, commands.UserInputError):
             return f"Não entendi o comando. Veja os exemplos em {ajuda}."
+
+        if isinstance(erro, commands.CheckFailure):
+            return str(erro)
 
         original = getattr(erro, "original", erro)
         log.error("Erro no comando %s", ctx.command, exc_info=original)
