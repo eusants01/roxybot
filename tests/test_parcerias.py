@@ -8,7 +8,7 @@ from unittest import TestCase
 from unittest.mock import AsyncMock, Mock, patch
 
 import discord
-from base import CHAT, GERENCIA, INFORMACOES, SOLICITAR, ServidorComIATest, chamada, erro
+from base import CHAT, GERENCIA, INFORMACOES, SOLICITACOES, SOLICITAR, ServidorComIATest, chamada, erro
 from sqlalchemy.exc import OperationalError
 
 from roxybot.cogs import parcerias
@@ -108,9 +108,10 @@ class ParceriasTest(ServidorComIATest):
         interacao = await self.abrir("Oi, Lia! Quem organiza os campeonatos?")
         self.assertIn(f"<#{TICKET}>", self.dito(interacao))
         self.assertIn("Quem organiza", self.em(TICKET)[1])
-        cartao = self.em(GERENCIA)[0]
+        cartao = self.em(SOLICITACOES)[0]
         for trecho in ("300 membros", "Foram informados 2000", "roxy:parceria:aprovar:1", r"Clube dos \\*Gamers\\*"):
             self.assertIn(trecho, cartao)
+        self.assertEqual(self.em(GERENCIA), [])
         # O visitante não vê a conferência interna.
         self.assertNotIn("Foram informados", "".join(self.em(TICKET)))
         negados = {o["id"]: int(o["deny"]) for o in self.criados[0]["permission_overwrites"]}
@@ -155,11 +156,11 @@ class ParceriasTest(ServidorComIATest):
         parceria = await self.propostas.buscar(1)
         self.assertEqual(parceria.etapa, EQUIPE)
         self.assertEqual(dados_de(parceria)["responsavel"], "Dona do servidor")
-        final = self.em(GERENCIA, "edita")[-1]
+        final = self.em(SOLICITACOES, "edita")[-1]
         for trecho in ("Dona do servidor", "Leitura da Roxy", "Porte divergente", "não leu os requisitos"):
             self.assertIn(trecho, final)
         self.assertNotIn("Leitura da Roxy", "".join(self.em(TICKET)))
-        avisos = [corpo for _, canal, corpo, _ in self.enviadas if canal == GERENCIA and "pronta para decisão" in str(corpo)]
+        avisos = [corpo for _, canal, corpo, _ in self.enviadas if canal == SOLICITACOES and "pronta para decisão" in str(corpo)]
         self.assertCountEqual(avisos[0]["allowed_mentions"]["users"], list(CHEFES))
 
     async def test_link_novo_e_conferido_na_hora(self):
@@ -212,13 +213,24 @@ class ParceriasTest(ServidorComIATest):
         self.bot.http.edit_channel_permissions.assert_awaited()
         self.assertFalse(self.parcerias.e_ticket(TICKET))
         await self.abrir("Oi de novo!")
-        self.assertIn("Propostas anteriores", self.em(GERENCIA)[-1])
+        self.assertIn("Propostas anteriores", self.em(SOLICITACOES)[-1])
 
     async def test_sem_ia_a_equipe_assume(self):
         await self.abrir(erro(401, "invalid_api_key"))
         self.assertEqual((await self.propostas.buscar(1)).etapa, EQUIPE)
         self.assertIn("já está com a equipe", self.em(TICKET)[-1])
-        self.assertIn("estou sem IA", self.em(GERENCIA)[-1])
+        self.assertIn("estou sem IA", self.em(SOLICITACOES)[-1])
+
+    async def test_sem_acesso_ao_canal_a_gerencia_recebe(self):
+        permissoes = discord.TextChannel.permissions_for
+
+        def sem_acesso(canal, quem):
+            return discord.Permissions.none() if canal.id == SOLICITACOES else permissoes(canal, quem)
+
+        with patch.object(discord.TextChannel, "permissions_for", sem_acesso):
+            await self.abrir("Oi!")
+        self.assertEqual(self.em(SOLICITACOES), [])
+        self.assertIn("roxy:parceria:aprovar:1", self.em(GERENCIA)[0])
 
     async def test_falha_ao_abrir_nao_deixa_rastro(self):
         self.bot.http.create_channel = AsyncMock(side_effect=discord.Forbidden(Mock(status=403, reason="x"), "x"))
@@ -250,12 +262,12 @@ class ParceriasTest(ServidorComIATest):
         await self.abrir("Oi!")
         for _ in range(2):
             await self.parcerias.apertou(self.clique(self.visitante), "chamar", 1)
-        self.assertEqual(sum("Precisam de vocês" in texto for texto in self.em(GERENCIA)), 1)
+        self.assertEqual(sum("Precisam de vocês" in texto for texto in self.em(SOLICITACOES)), 1)
         await self.escrever("alguém aí?", "A equipe já foi avisada!")
         with patch.object(parcerias.time, "time", return_value=time.time() + 73 * parcerias.HORA):
             await self.parcerias._acompanhar(await self.propostas.buscar(1))
             await self.parcerias._acompanhar(await self.propostas.buscar(1))
-        self.assertEqual(sum("espera vocês" in texto for texto in self.em(GERENCIA)), 1)
+        self.assertEqual(sum("espera vocês" in texto for texto in self.em(SOLICITACOES)), 1)
         self.assertTrue((await self.propostas.buscar(1)).aberta)
 
     async def test_responde_o_que_chegou_durante_um_deploy(self):

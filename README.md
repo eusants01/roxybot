@@ -21,10 +21,13 @@ Os textos personalizados continuam valendo. Para voltar aos textos desta versão
 | Saída | `1567222080393711616` | Mostra o banner e o nome de quem saiu, sem notificações. |
 | Call 24h | `1588289940846940270` | Entra com o microfone e o áudio desativados. |
 | Mural de impulsos | `1588246830645383360` | Mostra o banner e avisa cada novo impulso, também com o banner. |
-| Gerência | `1569747324840841436` | Único canal onde a Roxy conversa livremente com IA. Recebe também o cartão de cada parceria. |
+| Gerência | `1569747324840841436` | Único canal onde a Roxy conversa livremente com IA. |
 | Benefícios Booster | `1588280258669445274` | Recebe o painel de vantagens enviado por `!painel-vantagens`. |
 | Informações de parceria | `1588003687245025382` | Publica benefícios e requisitos oficiais da parceria. |
 | Solicitar parceria | `1588004311349207134` | Recebe o painel V2 e abre tickets privados. |
+| Solicitações de parceria | `1588453817316278304` | Interno. Recebe o cartão de cada proposta, os avisos e as conversas encerradas. |
+| Textos de parceria | `1588454337859026974` | Interno. Recebe cada texto e banner, para a equipe publicar ou pedir ajuste. |
+| Parceiros | `1588004802003083364` | Recebe a divulgação que a equipe liberou. |
 
 Os botões abrem os canais no Discord. Para cada destaque aparecer, o canal precisa existir no servidor. Dê aos novos membros acesso aos dois canais.
 
@@ -72,7 +75,8 @@ roxybot/
     parcerias/
       propostas.py          # dados e etapas no banco
       convites.py           # confere o convite no Discord
-      atendente.py          # instruções da Roxy no ticket e leitura para a equipe
+      atendente.py          # instruções da Roxy no ticket, leitura e conferência
+      divulgacao.py         # texto e banner do parceiro, antes de publicar
       cartoes.py            # cartões, botões e formulários
     ia/
       personalidade.py      # quem ela é, como fala e seus limites
@@ -153,12 +157,24 @@ Vão para a OpenAI as mensagens dirigidas a ela, os anexos delas, a mensagem res
 - Ela conversa direto no canal, com a proposta e a conversa inteiras em mãos, e anota o que falta. Benefícios e requisitos são lidos do canal de informações; uma mudança lá vale em até dez minutos.
 - Ela não aprova, não recusa e não promete nada. Quando alguém da equipe escreve ou usa **Assumir**, ela só fala se for chamada pelo nome.
 
-**Na gerência**
+**No canal de solicitações**
 
 - Cada proposta tem um único cartão, atualizado sozinho, com os dados, a conferência do convite, as propostas anteriores e a leitura da Roxy. Nada disso aparece no ticket.
-- **Aprovar** e **Recusar** pedem um recado, que vai para o ticket. A aprovação mantém o canal aberto; a recusa encerra.
-- Ao encerrar, a conversa vai para a gerência em um arquivo de texto e o solicitante não escreve mais. **Apagar canal** remove o ticket.
-- Pergunte à Roxy "como estão as parcerias?" ou pelo número de uma delas.
+- **Aprovar** e **Recusar** pedem um recado, que vai para o ticket. A recusa encerra o ticket; a aprovação passa para a divulgação.
+- Ao encerrar, a conversa vai para este canal em um arquivo de texto e o solicitante não escreve mais. **Apagar canal** remove o ticket.
+- Na gerência, pergunte à Roxy "como estão as parcerias?" ou pelo número de uma delas.
+
+**Divulgação**
+
+1. Com a parceria aprovada, a Roxy pede o texto do servidor e um banner no ticket, ou usa o que já foi enviado. O texto pode vir em várias mensagens, em bloco de código ou em arquivo `.txt`, com até 3.000 caracteres.
+2. Ela lê o texto e a imagem, e o código confere se os convites funcionam e são do servidor aprovado.
+3. Tudo vai para o canal de textos: a prévia com o banner e o parecer dela. Golpe, conteúdo impróprio, convite de outro servidor ou banner que ela não conseguiu ver aparecem como alerta. Nada sai sem a equipe.
+4. **Publicar** envia a divulgação ao canal de parceiros, com o texto original, o banner e um botão para entrar no servidor. Depois a Roxy avisa no ticket e encerra o atendimento. **Pedir ajuste** leva o recado de vocês ao ticket.
+5. Se a pessoa mandar uma correção antes, a versão nova substitui a prévia anterior.
+
+Os dois canais internos mostram a avaliação de cada proposta: deixe-os visíveis só para a equipe. Se a Roxy não conseguir escrever em um deles, usa o da gerência.
+
+Saem do texto as marcações `@everyone`, `@here` e de cargos, e os emojis de servidores em que a Roxy não está, que virariam só `:nome:`.
 
 **Prazos**
 
@@ -166,14 +182,15 @@ Vão para a OpenAI as mensagens dirigidas a ela, os anexos delas, a mensagem res
 |---|---|
 | Triagem sem resposta do visitante por 24 horas | A Roxy lembra a pessoa no ticket. |
 | Triagem sem resposta do visitante por 72 horas | O ticket é encerrado. |
-| Equipe sem responder por 24 horas | A Roxy cobra a gerência uma vez. |
+| Parceria aprovada e sem texto por 24 horas | A Roxy lembra a pessoa uma vez. |
+| Equipe sem responder por 24 horas | A Roxy cobra a equipe uma vez. |
 | 40 respostas da Roxy no mesmo ticket | Só a equipe continua. |
 
 Os prazos ficam no topo de `roxybot/cogs/parcerias.py`.
 
-As mensagens do ticket, a proposta e o link vão para a OpenAI, e o cartão de abertura avisa isso à pessoa. Nada entra na memória de conversas da Roxy. Sem chave, com a IA desligada ou com o orçamento do dia gasto, o ticket abre do mesmo jeito e a equipe é chamada.
+As mensagens e imagens do ticket, a proposta e o link vão para a OpenAI, e o cartão de abertura avisa isso à pessoa. Nada entra na memória de conversas da Roxy. Sem chave, com a IA desligada ou com o orçamento do dia gasto, o ticket abre do mesmo jeito e a equipe é chamada.
 
-Permissões na categoria do painel: **Gerenciar canais**, **Gerenciar cargos**, **Ver canais**, **Enviar mensagens**, **Anexar arquivos**, **Usar emojis externos** e **Ler histórico**. Dê **Usar emojis externos** no cargo da Roxy, e não só no canal do painel; sem ela, o ticket mostra o nome do emoji em vez da imagem.
+Permissões na categoria do painel: **Gerenciar canais**, **Gerenciar cargos**, **Ver canais**, **Enviar mensagens**, **Anexar arquivos**, **Usar emojis externos** e **Ler histórico**. Dê **Usar emojis externos** no cargo da Roxy, e não só no canal do painel; sem ela, o ticket mostra o nome do emoji em vez da imagem. Nos canais de solicitações, textos e parceiros: **Ver canal**, **Enviar mensagens**, **Anexar arquivos** e **Usar emojis externos**.
 
 O painel e os cartões usam Componentes V2. A imagem precisa estar em `assets/banners/parcerias.png` na raiz do projeto. O comando `!painel-parcerias` atualiza a publicação registrada no banco em vez de criar painéis duplicados.
 
@@ -237,6 +254,7 @@ Na primeira inicialização, o bot cria as tabelas necessárias no banco.
 - `member_events`: registros de entrada e saída com servidor, membro, nome exibido e horário.
 - `mod_casos`: pedidos e medidas de moderação, com quem pediu e quem decidiu.
 - `parcerias`: propostas, etapa, conferência do convite, leitura da Roxy e quem decidiu.
+- `parceria_divulgacoes`: cada versão do texto de divulgação e onde ela foi publicada.
 - `ia_*`: memória, vínculos, ensinamentos, lembretes e gastos da conversa.
 - `panel_publications`: IDs das mensagens fixas de apoio, para impedir que os painéis se repitam após reinícios.
 

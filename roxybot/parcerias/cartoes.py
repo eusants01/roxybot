@@ -4,7 +4,8 @@ import re
 
 import discord
 
-from ..models import Parceria
+from ..equipe import CHEFES
+from ..models import Divulgacao, Parceria
 from ..moderacao.cartoes import CINZA, VERDE, VERMELHO
 from ..utils.componentes import COR_ROXY
 from .propostas import APROVADA, CAMPOS, ENCERRADA, EQUIPE, ETAPAS, RECUSADA, TRIAGEM, dados_de, faltando
@@ -22,6 +23,9 @@ BOTOES = {
     "aprovar": ("Aprovar", "✅", Estilo.success),
     "recusar": ("Recusar", "✖️", Estilo.danger),
     "apagar": ("Apagar canal", "🗑️", Estilo.danger),
+    # Nestes dois, o número é o da versão da divulgação, e não o da parceria.
+    "publicar": ("Publicar", "📣", Estilo.success),
+    "devolver": ("Pedir ajuste", "✏️", Estilo.secondary),
 }
 CORES = {TRIAGEM: COR_ROXY, EQUIPE: discord.Colour.from_str("#FEE75C"), APROVADA: VERDE, RECUSADA: VERMELHO, ENCERRADA: CINZA}
 
@@ -84,8 +88,8 @@ def cartao_ticket(parceria: Parceria, imagem_url: str | None = None) -> discord.
     )
 
 
-def cartao_equipe(parceria: Parceria, anteriores: list[Parceria]) -> discord.ui.LayoutView:
-    """Acompanha a proposta no canal da gerência, do começo ao fim. Os cortes somam menos de 4.000 caracteres."""
+def cartao_equipe(parceria: Parceria, anteriores: list[Parceria], divulgacao: str = "") -> discord.ui.LayoutView:
+    """Acompanha a proposta no canal de solicitações, do começo ao fim. Os cortes somam menos de 4.000 caracteres."""
     dados = dados_de(parceria)
     limites = {"proposta": 500, "observacao": 250}
     linhas = [f"**Quem:** <@{parceria.user_id}> • **Ticket:** <#{parceria.channel_id}>", f"**Etapa:** {ETAPAS[parceria.etapa]}"]
@@ -93,6 +97,8 @@ def cartao_equipe(parceria: Parceria, anteriores: list[Parceria]) -> discord.ui.
         linhas.append(f"**Atendendo:** <@{parceria.assumida_por}>")
     if parceria.decidida_por:
         linhas.append(f"**Decisão:** <@{parceria.decidida_por}>")
+    if divulgacao:
+        linhas.append(f"**Divulgação:** {divulgacao}")
     for campo, nome in CAMPOS.items():
         if dados.get(campo):
             # O link fica sem clique: pode ser golpe.
@@ -116,6 +122,45 @@ def cartao_equipe(parceria: Parceria, anteriores: list[Parceria]) -> discord.ui.
         "**Propostas anteriores**\n" + historico if historico else "",
         cor=CORES[parceria.etapa],
         botoes=botoes,
+    )
+
+
+def cartao_parceiro(parceria: Parceria, divulgacao: Divulgacao, imagem_url: str | None) -> discord.ui.LayoutView:
+    """A divulgação no canal de parceiros, com o texto como a pessoa escreveu."""
+    botao = ()
+    if divulgacao.link:
+        rotulo = "Entrar no servidor" if "discord.gg/" in divulgacao.link else "Conhecer"
+        botao = (discord.ui.Button(style=Estilo.link, label=rotulo, url=divulgacao.link),)
+    return _cartao(
+        f"{EMOJI_TITULO} {texto_seguro(dados_de(parceria)['comunidade'], 80)}\n"
+        f"-# Parceiro do Connect Club • Representante: <@{parceria.user_id}>",
+        divulgacao.texto,
+        cor=COR_ROXY,
+        imagem_url=imagem_url,
+        botoes=botao,
+    )
+
+
+def cartao_conferir(
+    parceria: Parceria, divulgacao: Divulgacao, alertas: list[str], imagem_url: str | None
+) -> discord.ui.LayoutView:
+    """Prévia para a equipe. Com algum alerta, o texto vai em bloco, para nenhum link suspeito ficar clicável."""
+    texto = divulgacao.texto
+    if alertas:
+        texto = f"```\n{texto.replace('```', '')}\n```"
+        parecer = "\n".join(f"⚠️ {alerta}" for alerta in alertas)[:600]
+    else:
+        parecer = "✅ Li tudo e não achei problema. O convite funciona e é do servidor aprovado."
+        if "discord.gg/" not in divulgacao.link:
+            parecer = "✅ Li tudo e não achei problema."
+    return _cartao(
+        f"{EMOJI_TITULO} Divulgação da __parceria #{parceria.id}__\n"
+        f"-# {texto_seguro(dados_de(parceria)['comunidade'], 60)} • Ticket: <#{parceria.channel_id}>",
+        f"{parecer}\n-# {' '.join(f'<@{id_}>' for id_ in CHEFES)}, publicar ou pedir ajuste?",
+        texto,
+        cor=CORES[EQUIPE] if alertas else COR_ROXY,
+        imagem_url=imagem_url,
+        botoes=(BotaoParceria("publicar", divulgacao.id), BotaoParceria("devolver", divulgacao.id)),
     )
 
 
@@ -187,3 +232,22 @@ class FormularioDecisao(discord.ui.Modal):
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await self.cog.decidir(interaction, self.id_, self.aprovar, self.recado.component.value.strip())
+
+
+class FormularioAjuste(discord.ui.Modal):
+    """O que o parceiro precisa mudar no texto ou no banner."""
+
+    def __init__(self, cog, id_: int) -> None:
+        super().__init__(title="Pedir ajuste na divulgação")
+        self.cog, self.id_ = cog, id_
+        self.recado = discord.ui.Label(
+            text="O que precisa mudar?",
+            description="Quem pediu a parceria vai ler isto.",
+            component=discord.ui.TextInput(
+                style=discord.TextStyle.paragraph, placeholder="Ex.: mande um banner sem propaganda de aposta.", max_length=600
+            ),
+        )
+        self.add_item(self.recado)
+
+    async def on_submit(self, interaction: discord.Interaction) -> None:
+        await self.cog.devolver_divulgacao(interaction, self.id_, self.recado.component.value.strip())

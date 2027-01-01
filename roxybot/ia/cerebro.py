@@ -123,7 +123,7 @@ class Cerebro:
         raise RuntimeError("a OpenAI continuou pedindo ferramentas depois do limite")
 
     async def extrair(
-        self, instrucoes: str, texto: str, nome: str, esquema: dict, gasto: Gasto, modelo: str = MODELO_LEVE
+        self, instrucoes: str, texto: str | list, nome: str, esquema: dict, gasto: Gasto, modelo: str = MODELO_LEVE
     ) -> dict:
         """Trabalho em segundo plano com resposta em JSON."""
         resposta, _ = await self._pedir(

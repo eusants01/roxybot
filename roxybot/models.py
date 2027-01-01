@@ -113,6 +113,25 @@ class Parceria(Base):
     ativo_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
 
 
+class Divulgacao(Base):
+    """Uma versão do texto de divulgação de um parceiro (ver parcerias/divulgacao.py)."""
+
+    __tablename__ = "parceria_divulgacoes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    parceria_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    texto: Mapped[str] = mapped_column(Text, nullable=False)
+    link: Mapped[str] = mapped_column(Text, nullable=False)
+    # Onde o banner está no ticket.
+    banner_mensagem: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    banner_anexo: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    situacao: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Onde está agora: a prévia da equipe ou, depois de publicada, a mensagem no canal de parceiros.
+    canal_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    mensagem_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 # Tabelas da IA (ver ia/memoria.py). Os horários são segundos desde 1970.
 
 
