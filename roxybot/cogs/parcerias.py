@@ -20,6 +20,24 @@ CANAL_INFORMACOES_ID = 1588003687245025382
 CANAL_SOLICITAR_ID = 1588004311349207134
 BANNER = PASTA_BANNERS / "parcerias.png"
 
+PAINEL_TITULO = "<a:emoji_1432:1588288343521763451> __SOLICITE UMA PARCERIA__"
+PAINEL_DESCRICAO = (
+    f"<a:emoji_1432:1588288343521763451> **Toda conexão pode abrir novas possibilidades.**\n"
+    f"<a:emoji_1432:1588288343521763451> *Apresente sua comunidade e conte como podemos construir uma parceria boa para os dois lados.*"
+)
+PAINEL_INSTRUCOES = (
+    f"<a:lucidanimed:1588288345748938935> Confira os benefícios e requisitos em <#{CANAL_INFORMACOES_ID}>.\n"
+    f"<a:lucidanimed:1588288345748938935> Toque no botão abaixo e envie os dados da sua comunidade.\n"
+    f"<a:lucidanimed:1588288345748938935> Explique sua proposta com clareza."
+)
+PAINEL_NOTA = (
+    "-# A Roxy organiza uma triagem inicial para facilitar o atendimento.\n"
+    "-# A decisão final é sempre da equipe do Connect Club."
+)
+PAINEL_BOTAO_TEXTO = "Solicitar parceria"
+PAINEL_BOTAO_EMOJI = "🤝"
+PAINEL_COR = COR_ROXY
+
 CUSTOM_ABRIR = "roxy:parcerias:abrir:v1"
 CUSTOM_PERGUNTAR = "roxy:parcerias:perguntar:v1"
 CUSTOM_FECHAR = "roxy:parcerias:fechar:v1"
@@ -99,8 +117,8 @@ def _cartao_roxy(texto: str, *, titulo: str = "Apoio da Roxy") -> discord.ui.Lay
 class BotaoAbrirParceria(discord.ui.Button):
     def __init__(self, cog: Parcerias) -> None:
         super().__init__(
-            label="Enviar proposta de parceria",
-            emoji="🤝",
+            label=PAINEL_BOTAO_TEXTO,
+            emoji=PAINEL_BOTAO_EMOJI,
             style=discord.ButtonStyle.primary,
             custom_id=CUSTOM_ABRIR,
         )
@@ -143,29 +161,18 @@ class PainelParceriasView(discord.ui.LayoutView):
 
     def __init__(self, cog: Parcerias, imagem_url: str) -> None:
         super().__init__(timeout=None)
-        cartao = discord.ui.Container(accent_color=COR_ROXY)
+        cartao = discord.ui.Container(accent_color=PAINEL_COR)
         cartao.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(imagem_url)))
         cartao.add_item(
             discord.ui.TextDisplay(
-                "## 𖹭 Conecte comunidades. Crie oportunidades.\n"
-                "O Connect Club está aberto a propostas organizadas, respeitosas e benéficas para os dois lados."
+                f"## ╭・˚₊‧꒰ა {PAINEL_TITULO} ໒꒱ ‧₊˚・╮\n\n"
+                f"{PAINEL_DESCRICAO}"
             )
         )
         cartao.add_item(discord.ui.Separator())
-        cartao.add_item(
-            discord.ui.TextDisplay(
-                f"`✦` Leia as informações e requisitos em <#{CANAL_INFORMACOES_ID}>.\n"
-                "`✦` Envie os dados da comunidade e explique como a parceria pode funcionar.\n"
-                "`✦` A Roxy prepara uma triagem; a decisão final é da equipe."
-            )
-        )
+        cartao.add_item(discord.ui.TextDisplay(PAINEL_INSTRUCOES))
         cartao.add_item(discord.ui.Separator(visible=False))
-        cartao.add_item(
-            discord.ui.TextDisplay(
-                "-# Para a triagem, nome, porte e proposta são enviados à IA da Roxy; o link é omitido. "
-                "Perguntas feitas à Roxy também são processadas. Evite dados privados."
-            )
-        )
+        cartao.add_item(discord.ui.TextDisplay(PAINEL_NOTA))
         cartao.add_item(discord.ui.ActionRow(BotaoAbrirParceria(cog)))
         self.add_item(cartao)
 
@@ -298,7 +305,11 @@ class Parcerias(commands.Cog):
             return
         if not BANNER.is_file():
             log.error("Banner de parceria não encontrado: %s", BANNER)
-            await responder(ctx, "Não encontrei `assets/banners/parcerias.png`. Confira se o arquivo está no projeto.")
+            await responder(
+                ctx,
+                "Não encontrei o banner em `assets/banners/parcerias.png`. Confira se o arquivo está nessa pasta "
+                "e se foi incluído no Git antes de atualizar o Railway.",
+            )
             return
 
         try:
