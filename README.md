@@ -128,7 +128,7 @@ Os limites de spam e raid ficam no topo de `moderacao/deteccao.py`; os IDs da eq
 A Roxy responde na gerência, e nos canais liberados com `!canais-roxy`, quando alguém diz o nome dela, a menciona ou responde uma mensagem dela. Depois de responder, ela continua ouvindo a mesma pessoa por 90 segundos.
 
 1. No Railway, abra **Roxy Bot > Variables** e crie `OPENAI_API_KEY`. Nunca coloque a chave no código: este repositório é público.
-2. Opcional: `ROXY_ORCAMENTO_DIA` muda o teto diário de gasto, em dólar. O padrão é 2. Com 75% gastos, ela para de usar o modelo mais caro; com 100%, para de responder até o dia seguinte.
+2. Opcional: `ROXY_ORCAMENTO_DIA` muda o teto diário de gasto, em dólar. O padrão é 1. Com 75% gastos, ela troca para o modelo mais barato; com 100%, para de responder até o dia seguinte.
 
 | Para | Faça |
 | --- | --- |
@@ -152,10 +152,23 @@ A Roxy responde na gerência, e nos canais liberados com `!canais-roxy`, quando 
 | Jeito | Completo | A mesma zoeira, sem palavrão e com cuidados para um público jovem |
 | Ensinamentos | Todos | Só os marcados com 🌐 em `!ensinamentos` |
 | Lembranças de cada pessoa | Todas | Só as que nasceram em canal liberado |
-| Ferramentas | Todas | Conversa, busca na web, sorteio, enquete, lembrete para si, menção (até 2 pessoas), dados públicos do servidor |
+| Ferramentas | Todas | Conversa, busca na web, sorteio, lembrete para si, menção (até 2 pessoas), dados públicos do servidor |
 | Limites | Orçamento do dia | 10 respostas por pessoa a cada 10 minutos, até 60% do orçamento do dia |
 
 Ao ser liberada, ela se apresenta no canal, diz que é uma IA e explica o `!memorias`, que também funciona ali. Ela recusa canais +18, tickets e os canais internos de parceria. Os limites ficam no topo de `cogs/conversa.py`.
+
+**Como ela economiza**
+
+| O quê | Como |
+| --- | --- |
+| Modelos | `gpt-6.2-sol` na gerência, `gpt-6.1-terra` nos canais abertos e tickets, `gpt-6-luna` em resumos e buscas. Ficam no topo de `ia/cerebro.py` |
+| Cache | A personalidade e as ferramentas ficam guardadas na OpenAI por 30 minutos, ou por 12 horas quando ela é chamada várias vezes no dia. O que foi ensinado fica em uma segunda parte, para um ensinamento novo não regravar tudo |
+| Sem IA | Só "Roxy" ou "oi Roxy" recebe uma frase pronta (`CHAMOU_SO`). Risada ou emoji no meio do papo não gera resposta |
+| Histórico | Vão as últimas 8 falas, cortadas, e até 12 lembranças de quem fala |
+
+O texto de `ia/personalidade.py` e as descrições de `ia/ferramentas.py` são pagos em todo começo de conversa. Um teste reclama se eles crescerem demais. Emojis do servidor vão só pelo nome (`:nome:`), e o código troca pelo emoji. Emoji sem nome próprio, como `emoji_1432`, não entra na lista.
+
+Se o crédito da OpenAI acabar, ela avisa a gerência uma vez por dia.
 
 Vão para a OpenAI as mensagens dirigidas a ela, os anexos delas, a mensagem respondida, as lembranças de quem fala e os resumos de conversas anteriores. As outras mensagens do canal só vão quando alguém pede para ela ler ou resumir o que rolou. As conversas ficam três dias no banco; depois, restam só os resumos.
 

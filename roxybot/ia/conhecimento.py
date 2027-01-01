@@ -13,8 +13,10 @@ from ..equipe import (
     CANAL_PARCERIAS_TEXTOS_ID,
 )
 
-MAX_EMOJIS = 60
-MAX_FIGURINHAS = 30
+MAX_EMOJIS = 30
+MAX_FIGURINHAS = 15
+# "emoji_1432" não diz nada a ela.
+SEM_NOME = re.compile(r"emoji_?\d+|\d+", re.IGNORECASE)
 
 
 def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]], *, publico: bool = False) -> str:
@@ -31,8 +33,7 @@ def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]], *, publ
     partes = [
         "# O QUE VOCÊ SABE DO CONNECT CLUB\n"
         "- Escreva canais como <#ID>, para virarem links.\n"
-        f"- Boas-vindas: <#{boasvindas.CANAL_ID}>. Você recebe quem chega, com banner e menção.\n"
-        f"- Despedidas: <#{saida.CANAL_ID}>.\n"
+        f"- Boas-vindas: <#{boasvindas.CANAL_ID}>. Você recebe quem chega. Despedidas: <#{saida.CANAL_ID}>.\n"
         f"- Sorteios: <#{boasvindas.CANAL_SORTEIOS_ID}>. Eventos: <#{boasvindas.CANAL_EVENTOS_ID}>.\n"
         f"- Mural de impulsos: <#{notificarbooster.CANAL_IMPULSOS_ID}>. Você agradece cada novo booster.\n"
         f"- Vantagens de booster: <#{vantagensbooster.CANAL_BENEFICIOS_ID}>.\n"
@@ -56,9 +57,10 @@ def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]], *, publ
             "# REGRAS E DETALHES DO SERVIDOR\n"
             "Ninguém te ensinou ainda. Se perguntarem, diga que não sabe e peça ao Sants ou ao Queiroz para te ensinar."
         )
-    emojis = [str(emoji) for emoji in servidor.emojis if emoji.available][:MAX_EMOJIS]
+    # Só o nome: utils/texto.py troca pelo código, que gastaria cinco vezes mais.
+    emojis = [f":{emoji.name}:" for emoji in servidor.emojis if emoji.available and not SEM_NOME.fullmatch(emoji.name)]
     if emojis:
-        partes.append("# EMOJIS DO SERVIDOR\n" + " ".join(emojis))
+        partes.append("# EMOJIS DO SERVIDOR\n" + " ".join(emojis[:MAX_EMOJIS]))
     figurinhas = [figurinha.name for figurinha in servidor.stickers if figurinha.available][:MAX_FIGURINHAS]
     if figurinhas:
         partes.append("# FIGURINHAS DO SERVIDOR\n" + ", ".join(figurinhas))

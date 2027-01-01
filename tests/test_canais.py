@@ -9,7 +9,7 @@ from base import CHAT, GERENCIA, SOLICITACOES, TEXTOS, chamada
 from test_conversa import ConversaTest as Base
 
 from roxybot.cogs.conversa import LIMITE_PESSOA, PARTE_PUBLICA
-from roxybot.ia.cerebro import MODELO
+from roxybot.ia.cerebro import MODELO_ABERTO
 from roxybot.ia.ferramentas import FERRAMENTAS, FERRAMENTAS_PUBLICAS, FUSO, PUBLICAS
 from roxybot.ia.memoria import Gasto
 from roxybot.ia.personalidade import PERSONALIDADE, PERSONALIDADE_PUBLICA
@@ -27,22 +27,22 @@ class CanaisTest(Base):
         return await self.falar(texto, *respostas, autor=autor or self.lia, canal=CHAT, **extras)
 
     def fixo(self):
-        return self.pedidos[0]["input"][0]["content"][0]["text"]
+        return "\n".join(bloco["content"][0]["text"] for bloco in self.pedidos[0]["input"][:2])
 
     async def test_comando_libera_e_remove(self):
-        self.assertEqual(await self.publico("<@99> oi"), [])
+        self.assertEqual(await self.publico("<@99> tudo bem?"), [])
         recusa = await self.usar(LIBERAR, self.gerente, canal=GERENCIA)
         self.assertNotIn("liberado", str(recusa[-1][2]))
         envios = await self.usar(LIBERAR, canal=GERENCIA)
         self.assertEqual([envio[1] for envio in envios], [CHAT, GERENCIA])
         self.assertIn("Sou uma IA", str(envios[0][2]))
-        self.assertEqual(await self.publico("<@99> oi", "Oi, Lia!"), ["Oi, Lia!"])
+        self.assertEqual(await self.publico("<@99> tudo bem?", "Oi, Lia!"), ["Oi, Lia!"])
         # Continua valendo depois de um deploy.
         self.assertEqual(await self.memoria.canais_publicos(), {1: {CHAT}})
         # De novo não se apresenta outra vez.
         self.assertEqual(len(await self.usar(LIBERAR, canal=GERENCIA)), 1)
         await self.usar(f"!canais-roxy remover <#{CHAT}>", canal=GERENCIA)
-        self.assertEqual(await self.publico("<@99> oi"), [])
+        self.assertEqual(await self.publico("<@99> tudo bem?"), [])
 
     async def test_canais_que_ela_recusa(self):
         for canal in (GERENCIA, SOLICITACOES, TEXTOS):
@@ -68,22 +68,22 @@ class CanaisTest(Base):
         self.assertIn("# CANAL ABERTO", self.fixo())
         for interno in ("trocar o dono", "surpresa do Queiroz", "criticou a equipe", str(SOLICITACOES), str(TEXTOS), "porra"):
             self.assertNotIn(interno, tudo)
-        self.assertEqual(pedido["model"], MODELO)
+        self.assertEqual(pedido["model"], MODELO_ABERTO)
         nomes = {item.get("name") for item in pedido["tools"] if item["type"] == "function"}
         self.assertEqual(nomes, PUBLICAS)
         self.assertIn("um membro do servidor; não é o Sants", self.nota())
         # A gerência continua completa.
-        await self.falar("Roxy, e aí?", "Fala.")
+        await self.falar("Roxy, tudo bem?", "Fala.")
         self.assertIn("trocar o dono", self.fixo())
         self.assertIn("# AJUDANDO A GERÊNCIA", self.fixo())
 
     async def test_ferramenta_interna_e_recusada_mesmo_se_o_modelo_pedir(self):
         await self.usar(LIBERAR, canal=GERENCIA)
-        for nome in ("pedir_moderacao", "ver_ficha", "ver_parcerias", "aprender", "ver_relatorio", "mudar_sotaque"):
+        for nome in ("pedir_moderacao", "aprender", "desaprender", "mudar_sotaque"):
             await self.publico("<@99> faz isso", [chamada(nome)], "Não rola.", autor=self.dono)
             self.assertIn("não existe aqui", self.pedidos[1]["input"][-1]["output"])
         casos = (
-            (chamada("ver_servidor", assunto="movimento", membro=None), "só da gerência"),
+            *((chamada("consultar", assunto=a, alvo="1"), "só da gerência") for a in ("ficha", "pedidos", "parcerias", "relatorio")),
             (chamada("criar_lembrete", texto="oi", para="Bia", em_minutos=5, quando=None), "para si mesma"),
             (chamada("mencionar", pessoas=["Bia", "Sants", "Lia"], cargos=["Membro"]), "no máximo 2"),
         )
@@ -139,17 +139,17 @@ class CanaisTest(Base):
     async def test_limites(self):
         await self.usar(LIBERAR, canal=GERENCIA)
         for _ in range(LIMITE_PESSOA):
-            await self.publico("<@99> oi", "Oi.")
-        self.assertEqual(await self.publico("<@99> oi"), [])
+            await self.publico("<@99> tudo bem?", "Oi.")
+        self.assertEqual(await self.publico("<@99> tudo bem?"), [])
         self.bot.http.add_reaction.assert_awaited_once()
         outra = self.membro(78, "Ney")
-        self.assertEqual(await self.publico("<@99> oi", "Oi.", autor=outra), ["Oi."])
+        self.assertEqual(await self.publico("<@99> tudo bem?", "Oi.", autor=outra), ["Oi."])
         # Acabou a parte dos canais abertos; a da gerência continua.
         dia = f"{datetime.now(FUSO):%Y-%m-%d}"
         await self.memoria.somar_gasto(dia, Gasto(custo=self.cog.orcamento * PARTE_PUBLICA))
-        self.assertIn("mesada", (await self.publico("<@99> oi", autor=outra))[0])
-        self.assertEqual(await self.publico("<@99> oi", autor=outra), [])
-        self.assertEqual(await self.falar("Roxy, oi", "Tô aqui."), ["Tô aqui."])
+        self.assertIn("mesada", (await self.publico("<@99> tudo bem?", autor=outra))[0])
+        self.assertEqual(await self.publico("<@99> tudo bem?", autor=outra), [])
+        self.assertEqual(await self.falar("Roxy, tudo bem?", "Tô aqui."), ["Tô aqui."])
 
     async def test_canal_apagado_sai_da_lista(self):
         await self.usar(LIBERAR, canal=GERENCIA)
@@ -168,10 +168,10 @@ class PersonalidadeTest(TestCase):
         for texto in (PERSONALIDADE, PERSONALIDADE_PUBLICA):
             self.assertNotIn("<<", texto)
             self.assertIn("# LIMITES", texto)
-        for palavra in ("porra", "merda", "caralho", "pedir_moderacao", "ver_ficha", "!protecao"):
+        for palavra in ("porra", "merda", "caralho", "pedir_moderacao", "!protecao"):
             self.assertIn(palavra, PERSONALIDADE)
             self.assertNotIn(palavra, PERSONALIDADE_PUBLICA)
 
     def test_ferramentas_publicas(self):
-        self.assertEqual({item.get("name") for item in FERRAMENTAS_PUBLICAS} - {None}, PUBLICAS)
+        self.assertEqual({item["name"] for item in FERRAMENTAS_PUBLICAS}, PUBLICAS)
         self.assertLess(len(FERRAMENTAS_PUBLICAS), len(FERRAMENTAS))

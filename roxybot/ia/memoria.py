@@ -349,6 +349,17 @@ class Memoria:
             return Gasto()
         return Gasto(uso.respostas, uso.entrada, uso.cache, uso.saida, uso.buscas, uso.custo)
 
+    async def gasto_do_mes(self, mes: str) -> tuple[int, float]:
+        """(respostas, dólares) de um mês, como "2027-01"."""
+        async with self.sessions() as sessao:
+            linha = await sessao.execute(
+                select(func.coalesce(func.sum(IAUso.respostas), 0), func.coalesce(func.sum(IAUso.custo), 0.0)).where(
+                    IAUso.dia.startswith(mes)
+                )
+            )
+            respostas, custo = linha.one()
+            return int(respostas), float(custo)
+
     async def somar_gasto(self, dia: str, novo: Gasto) -> None:
         async with self.sessions() as sessao:
             uso = await sessao.get(IAUso, dia, with_for_update=True)

@@ -47,3 +47,23 @@ def dividir(texto: str, limite: int = LIMITE_MENSAGEM) -> list[str]:
             bloco = "" if bloco else linha.strip()[:30]
     partes.append(atual.rstrip("\n"))
     return [parte for parte in partes if parte.strip()]
+
+
+EMOJI = re.compile(r"<a?:(\w+):\d+>")
+CODIGO = re.compile(r"(```.*?```|`[^`\n]*`)", re.DOTALL)
+
+
+def emojis_por_nome(texto: str) -> str:
+    """<a:nome:123> vira :nome:, bem mais barato de mandar para a IA."""
+    return EMOJI.sub(r":\1:", texto)
+
+
+def emojis_de_verdade(servidor: discord.Guild, texto: str) -> str:
+    """O caminho de volta, sem mexer em código. Nome que não existe no servidor fica como está."""
+    emojis = {emoji.name: str(emoji) for emoji in servidor.emojis if emoji.available}
+    partes = CODIGO.split(texto)
+    for posicao in range(0, len(partes), 2):
+        partes[posicao] = re.sub(
+            r"(?<![<\w]):(\w{2,32}):(?!\d)", lambda achado: emojis.get(achado[1], achado[0]), partes[posicao]
+        )
+    return "".join(partes)

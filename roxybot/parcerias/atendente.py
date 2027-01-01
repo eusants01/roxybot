@@ -6,7 +6,7 @@ import logging
 from collections.abc import Awaitable, Callable
 from datetime import datetime
 
-from ..ia.cerebro import MODELO, MODELO_FORTE, Cerebro
+from ..ia.cerebro import MODELO, MODELO_ABERTO, Cerebro
 from ..ia.ferramentas import FUSO, campo, ferramenta
 from ..ia.memoria import Gasto, Memoria
 from .propostas import CAMPOS, ESSENCIAIS
@@ -174,12 +174,11 @@ class Atendente:
         gasto = Gasto(respostas=1)
         try:
             resposta = await self.cerebro.conversar(
-                fixo=f"{ATENDIMENTO}\n# INFORMAÇÕES OFICIAIS\n{informacoes or INFORMACOES_PADRAO}",
+                fixo=(ATENDIMENTO, f"# INFORMAÇÕES OFICIAIS\n{informacoes or INFORMACOES_PADRAO}"),
                 entrada=[*conversa, {"role": "developer", "content": nota}],
                 ferramentas=FERRAMENTAS,
                 executar=executar,
-                forte=False,
-                economizar=True,
+                modelo=MODELO_ABERTO,
                 gasto=gasto,
                 usuario=hashlib.sha256(f"roxy-{pessoa}".encode()).hexdigest()[:32],
             )
@@ -191,7 +190,7 @@ class Atendente:
         return resposta.texto.strip()[:1800] or None
 
     async def ler(self, servidor: int, dados: dict[str, str], verificacao: str, anteriores: list[str]) -> str:
-        """Leitura para a equipe, no modelo forte. Vazia se a IA não puder ajudar."""
+        """Leitura para a equipe. Vazia se a IA não puder ajudar."""
         if not await self.disponivel(servidor):
             return ""
         proposta = {CAMPOS[campo]: valor for campo, valor in dados.items()}
@@ -203,7 +202,7 @@ class Atendente:
         )
         gasto = Gasto()
         try:
-            leitura = await self.cerebro.extrair(LEITURA, texto, "leitura", ESQUEMA_LEITURA, gasto, modelo=MODELO_FORTE)
+            leitura = await self.cerebro.extrair(LEITURA, texto, "leitura", ESQUEMA_LEITURA, gasto, modelo=MODELO)
         except Exception as erro:
             log.error("A Roxy não conseguiu ler a proposta: %s", self.cerebro.explicar(erro))
             return ""
@@ -226,7 +225,7 @@ class Atendente:
         gasto = Gasto()
         try:
             revisao = await self.cerebro.extrair(
-                REVISAO, [{"role": "user", "content": partes}], "revisao", ESQUEMA_REVISAO, gasto, modelo=MODELO
+                REVISAO, [{"role": "user", "content": partes}], "revisao", ESQUEMA_REVISAO, gasto, modelo=MODELO_ABERTO
             )
         except Exception as erro:
             log.error("A Roxy não conseguiu conferir a divulgação: %s", self.cerebro.explicar(erro))

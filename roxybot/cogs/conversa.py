@@ -21,17 +21,17 @@ from sqlalchemy.exc import SQLAlchemyError
 from ..database import Database
 from ..equipe import CANAL_GERENCIA_ID, CANAL_PARCERIAS_SOLICITACOES_ID, CANAL_PARCERIAS_TEXTOS_ID, CHEFES, exigir_chefe
 from ..ia import conhecimento, sotaques
-from ..ia.cerebro import MODELO, MODELO_FORTE, Cerebro, problema_na_conta
+from ..ia.cerebro import MODELO, MODELO_ABERTO, MODELO_LEVE, Cerebro, problema_na_conta
 from ..ia.ferramentas import FERRAMENTAS, FERRAMENTAS_PUBLICAS, FUSO, Ferramentas
 from ..ia.memoria import Gasto, Memoria, Vinculo
-from ..ia.personalidade import FALHOU, PERSONALIDADE, PERSONALIDADE_PUBLICA, SEM_CHAVE, SEM_CREDITO, SEM_MESADA, humor_do_dia
+from ..ia.personalidade import CHAMOU_SO, FALHOU, PERSONALIDADE, PERSONALIDADE_PUBLICA, SEM_CHAVE, SEM_CREDITO, SEM_MESADA, humor_do_dia
 from ..utils.componentes import responder
-from ..utils.texto import dividir, nome_limpo, texto_da_mensagem
+from ..utils.texto import dividir, emojis_de_verdade, emojis_por_nome, nome_limpo, texto_da_mensagem
 
 log = logging.getLogger(__name__)
 
-# Teto de gasto por dia, em dólar. Perto dele, ela para de usar o modelo mais caro.
-ORCAMENTO_DIA = 2.0
+# Teto de gasto por dia, em dólar. Perto dele, ela troca para o modelo mais barato.
+ORCAMENTO_DIA = 1.0
 ECONOMIZAR_EM = 0.75
 # Os canais liberados param antes, para sobrar orçamento para a gerência e as parcerias.
 PARTE_PUBLICA = 0.6
@@ -45,11 +45,14 @@ CONTINUAR_PAPO_PUBLICO = 45
 # Espera curta para juntar mensagens mandadas em sequência.
 JUNTAR = 1.2
 MAX_FILA = 8
-HISTORICO_FALAS = 14
-HISTORICO_TEMPO = 6 * 3600
-MAX_PERGUNTA = 6000
+# O que vai junto em cada resposta, sem desconto de cache.
+HISTORICO_FALAS = 8
+HISTORICO_TEMPO = 3 * 3600
+MAX_FALA_ANTIGA = 500
+MAX_LEMBRANCAS = 12
+MAX_PERGUNTA = 4000
 MAX_PERGUNTA_PUBLICA = 1500
-MAX_IMAGENS = 3
+MAX_IMAGENS = 2
 MAX_ARQUIVO = 60_000
 IMAGENS = {"image/png", "image/jpeg", "image/webp"}
 TEXTOS = (".txt", ".md", ".py", ".lua", ".luau", ".js", ".ts", ".json", ".log", ".csv", ".yml", ".yaml", ".toml", ".sql")
@@ -60,6 +63,9 @@ DIFICIL = re.compile(
     r"pens[ae] (?:bem|direito|melhor)|com calma|capricha\w*|passo a passo|estrat[eé]gia|planejamento)\b",
     re.IGNORECASE,
 )
+# Mensagens que não valem uma chamada à OpenAI: só o nome dela, ou só risada e emoji no meio do papo.
+SO_CHAMOU = re.compile(r"(?:\b(?:oi+e?|ol[aá]|opa|ei+|ow|hey|e a[ií]|eai|rox(?:y|i|ie|yzinha|inha)+)\b|<@!?\d+>|[\W_])+", re.IGNORECASE)
+SO_RISADA = re.compile(r"(?:<a?:\w+:\d+>|:\w+:|k{2,}+|(?:ha|he|hi|rs|ah){2,}+h?|[^\w?]|_)+", re.IGNORECASE)
 MARCACAO = re.compile(r"^[ \t]*\[(vinculo|reagir|figurinha|silencio)\b([^\]\n]*)\][ \t]*$", re.IGNORECASE | re.MULTILINE)
 
 RESUMIR = """\
@@ -113,6 +119,9 @@ class Conversa(commands.Cog):
         self.papos: dict[tuple[int, int], float] = {}
         # Canal -> último dia em que ela avisou que o orçamento acabou.
         self.avisou_mesada: dict[int, str] = {}
+        self.avisou_credito = ""
+        self.limpou_em = float("-inf")
+        self.ultima_chamada: dict[int, str] = {}
         self.publicos: dict[int, set[int]] = {}
         self.respostas_dadas: defaultdict[int, deque[float]] = defaultdict(lambda: deque(maxlen=LIMITE_PESSOA))
 
@@ -120,7 +129,7 @@ class Conversa(commands.Cog):
         if self.cerebro.cliente is None:
             log.warning("OPENAI_API_KEY não configurada: a Roxy não vai conversar até ela existir no Railway.")
         else:
-            log.info("IA da Roxy pronta: %s e %s, até US$ %.2f por dia.", MODELO, MODELO_FORTE, self.orcamento)
+            log.info("IA da Roxy pronta: %s e %s, até US$ %.2f por dia.", MODELO, MODELO_ABERTO, self.orcamento)
         self.publicos = await self.memoria.canais_publicos()
         self.rotina.start()
 
@@ -159,8 +168,15 @@ class Conversa(commands.Cog):
         if not await self.memoria.ligada(mensagem.guild.id):
             return
 
+        chamou = mencionou or CHAMOU.search(mensagem.content)
+        so_texto = not (mensagem.attachments or mensagem.stickers or mensagem.reference)
+        if not chamou and so_texto and SO_RISADA.fullmatch(mensagem.content):
+            return
         if publico and self._passou_do_limite(mensagem.author.id):
             await self._reagir(mensagem, "⏳")
+            return
+        if chamou and so_texto and mensagem.channel.id not in self.filas and SO_CHAMOU.fullmatch(mensagem.content):
+            await self._responder_chamada(mensagem, publico)
             return
         canal = mensagem.channel.id
         if canal in self.filas:
@@ -172,6 +188,16 @@ class Conversa(commands.Cog):
             await self._atender(canal)
         finally:
             del self.filas[canal]
+
+    async def _responder_chamada(self, mensagem: discord.Message, publico: bool) -> None:
+        """Só disseram o nome dela: responde sem gastar crédito e fica ouvindo a pessoa."""
+        canal, pessoa = mensagem.channel.id, mensagem.author.id
+        texto = random.choice([frase for frase in CHAMOU_SO if frase != self.ultima_chamada.get(canal)])
+        self.ultima_chamada[canal] = texto
+        await self._enviar(mensagem, texto)
+        self.papos[(canal, pessoa)] = time.monotonic() + (CONTINUAR_PAPO_PUBLICO if publico else CONTINUAR_PAPO)
+        if publico:
+            self.respostas_dadas[pessoa].append(time.monotonic())
 
     def _passou_do_limite(self, pessoa: int) -> bool:
         dadas = self.respostas_dadas[pessoa]
@@ -207,7 +233,8 @@ class Conversa(commands.Cog):
             return
         dia = f"{datetime.now(FUSO):%Y-%m-%d}"
         gasto_hoje = (await self.memoria.gasto(dia)).custo
-        if gasto_hoje >= self.orcamento * (PARTE_PUBLICA if publico else 1):
+        teto = self.orcamento * (PARTE_PUBLICA if publico else 1)
+        if gasto_hoje >= teto:
             if self.avisou_mesada.get(mensagem.channel.id) != dia:
                 self.avisou_mesada[mensagem.channel.id] = dia
                 await self._enviar(mensagem, SEM_MESADA)
@@ -221,26 +248,31 @@ class Conversa(commands.Cog):
         pergunta = pergunta[: MAX_PERGUNTA_PUBLICA if publico else MAX_PERGUNTA]
         vinculo = await self.memoria.vinculo(servidor.id, pessoa.id)
         gasto = Gasto(respostas=1)
-        ferramentas = Ferramentas(mensagem, self.memoria, self.database, pessoa.id in CHEFES, self.bot, publico)
+        ferramentas = Ferramentas(mensagem, self.memoria, pessoa.id in CHEFES, self.bot, self.cerebro, gasto, publico)
         saber = conhecimento.montar(servidor, await self.memoria.fatos(servidor.id, None, publico=publico), publico=publico)
         if publico:
             self.respostas_dadas[pessoa.id].append(time.monotonic())
+        modelo = MODELO_ABERTO if publico else MODELO
+        if gasto_hoje >= teto * ECONOMIZAR_EM:
+            modelo = MODELO_LEVE
         inicio = time.monotonic()
         try:
             async with mensagem.channel.typing():
                 resposta = await self.cerebro.conversar(
-                    fixo=f"{PERSONALIDADE_PUBLICA if publico else PERSONALIDADE}\n{saber}",
+                    fixo=(PERSONALIDADE_PUBLICA if publico else PERSONALIDADE, saber),
                     entrada=await self._entrada(grupo, pergunta, vinculo, chamada),
                     ferramentas=FERRAMENTAS_PUBLICAS if publico else FERRAMENTAS,
                     executar=ferramentas.executar,
-                    forte=not publico and DIFICIL.search(pergunta) is not None,
-                    economizar=publico or gasto_hoje >= self.orcamento * ECONOMIZAR_EM,
+                    modelo=modelo,
+                    esforco="medium" if not publico and DIFICIL.search(pergunta) else "low",
                     gasto=gasto,
                     # A OpenAI pede um identificador estável por pessoa; o ID real não sai daqui.
                     usuario=hashlib.sha256(f"roxy-{pessoa.id}".encode()).hexdigest()[:32],
                 )
         except Exception as erro:
             motivo = self.cerebro.explicar(erro)
+            if problema_na_conta(erro) and not publico:
+                self.avisou_credito = dia
             # Só o motivo: o texto original da OpenAI pode trazer parte da chave.
             log.error("A Roxy não conseguiu responder: %s", motivo)
             aviso = f"\n-# Para os chefes: {motivo}." if pessoa.id in CHEFES and not publico else ""
@@ -258,8 +290,8 @@ class Conversa(commands.Cog):
             return
         if resposta.cortada and texto:
             texto += "\n-# Ficou gigante e eu parei aqui. Fala “continua” que eu sigo."
-        if resposta.fontes:
-            texto += "\n-# Fontes: " + " • ".join(f"<{url}>" for url in resposta.fontes[:3])
+        if ferramentas.fontes:
+            texto += "\n-# Fontes: " + " • ".join(f"<{url}>" for url in dict.fromkeys(ferramentas.fontes[:3]))
         if not texto and not marcas.keys() & {"reagir", "figurinha"}:
             texto = random.choice(FALHOU)
 
@@ -281,13 +313,14 @@ class Conversa(commands.Cog):
             mensagem.channel.id, desde=int(time.time()) - HISTORICO_TEMPO, limite=HISTORICO_FALAS
         )
         for fala in falas:
-            entrada.append({"role": "user", "content": f"{fala.nome}: {fala.pergunta}"})
-            entrada.append({"role": "assistant", "content": fala.resposta or "(reagiu com um emoji)"})
+            resposta = emojis_por_nome(fala.resposta)[:MAX_FALA_ANTIGA]
+            entrada.append({"role": "user", "content": f"{fala.nome}: {fala.pergunta[:MAX_FALA_ANTIGA]}"})
+            entrada.append({"role": "assistant", "content": resposta or "(reagiu com um emoji)"})
         ajustes = await self.memoria.ajustes(mensagem.guild.id)
         entrada.append({"role": "developer", "content": self._nota_tecnica(mensagem, vinculo, chamada, ajustes)})
 
         citada = await _mensagem_citada(mensagem)
-        contexto = await self._contexto(mensagem, pergunta, citada, vinculo)
+        contexto = await self._contexto(mensagem, pergunta, citada, vinculo, em_papo=bool(falas))
         partes = [{"type": "input_text", "text": f"{contexto}{nome_limpo(mensagem.author)}: {pergunta or '(sem texto)'}"}]
         partes += await _anexos([*grupo, *([citada] if citada else [])])
         entrada.append({"role": "user", "content": partes})
@@ -320,7 +353,8 @@ class Conversa(commands.Cog):
         return "\n".join(linhas)
 
     async def _contexto(
-        self, mensagem: discord.Message, pergunta: str, citada: discord.Message | None, vinculo: Vinculo
+        self, mensagem: discord.Message, pergunta: str, citada: discord.Message | None, vinculo: Vinculo,
+        *, em_papo: bool,
     ) -> str:
         partes = []
         if citada is not None and (texto := texto_da_mensagem(citada)):
@@ -330,10 +364,12 @@ class Conversa(commands.Cog):
             if fatos := await self.memoria.fatos(
                 mensagem.guild.id, mensagem.author.id, publico=self._e_publico(mensagem.channel)
             ):
-                partes.append("Lembranças de quem fala:\n" + "\n".join(f"#{id_} {texto}" for id_, texto in fatos))
+                partes.append("Lembranças de quem fala:\n" + "\n".join(f"#{id_} {texto}" for id_, texto in fatos[-MAX_LEMBRANCAS:]))
         else:
             partes.append("Esta pessoa desligou a memória: não guarde nada sobre ela.")
-        if resumos := await self.memoria.resumos(mensagem.channel.id, pergunta, recentes=2, parecidos=3):
+        # No meio do papo, as falas recentes já dizem do que se trata.
+        recentes = 0 if em_papo else 1
+        if resumos := await self.memoria.resumos(mensagem.channel.id, pergunta, recentes=recentes, parecidos=2):
             partes.append(
                 "Conversas antigas neste canal:\n"
                 + "\n".join(f"{datetime.fromtimestamp(quando, FUSO):%d/%m}: {texto}" for quando, texto in resumos)
@@ -360,7 +396,7 @@ class Conversa(commands.Cog):
         self, mensagem: discord.Message, texto: str, *, notificar: discord.AllowedMentions | None = None
     ) -> None:
         """Texto simples em Componentes V2, sem cartão, para parecer conversa."""
-        for posicao, parte in enumerate(dividir(texto)):
+        for posicao, parte in enumerate(dividir(emojis_de_verdade(mensagem.guild, texto))):
             opcoes = {}
             if posicao == 0:
                 opcoes = {"reference": mensagem.to_reference(fail_if_not_exists=False), "mention_author": False}
@@ -378,7 +414,7 @@ class Conversa(commands.Cog):
     async def _reagir(mensagem: discord.Message, emoji: str) -> None:
         if emoji:
             try:
-                await mensagem.add_reaction(emoji)
+                await mensagem.add_reaction(emojis_de_verdade(mensagem.guild, emoji))
             except (discord.HTTPException, TypeError):
                 log.info("Não consegui reagir com %r", emoji)
 
@@ -417,13 +453,29 @@ class Conversa(commands.Cog):
         try:
             await self._entregar_lembretes()
             await self._resumir_conversas()
-            await self.memoria.limpar_antigas()
+            await self._avisar_sem_credito()
+            if time.monotonic() - self.limpou_em > 3600:
+                self.limpou_em = time.monotonic()
+                await self.memoria.limpar_antigas()
         except Exception:
             log.exception("Falha na rotina da Roxy. Vou tentar de novo em 30 segundos.")
 
     @rotina.before_loop
     async def _aguardar(self) -> None:
         await self.bot.wait_until_ready()
+
+    async def _avisar_sem_credito(self) -> None:
+        """Uma vez por dia, se o crédito acabar em um canal aberto ou em um ticket, onde a equipe não veria."""
+        dia = f"{datetime.now(FUSO):%Y-%m-%d}"
+        canal = self.bot.get_channel(CANAL_GERENCIA_ID)
+        if not self.cerebro.sem_credito or self.avisou_credito == dia or canal is None:
+            return
+        self.avisou_credito = dia
+        texto = f"🔌 {' '.join(f'<@{id_}>' for id_ in CHEFES)} Fiquei sem cérebro: {self.cerebro.ultimo_erro}."
+        await canal.send(
+            view=discord.ui.LayoutView(timeout=None).add_item(discord.ui.TextDisplay(texto)),
+            allowed_mentions=discord.AllowedMentions(users=[discord.Object(id_) for id_ in CHEFES], roles=False, everyone=False),
+        )
 
     async def _entregar_lembretes(self) -> None:
         for lembrete in await self.memoria.lembretes_vencidos():
@@ -443,7 +495,7 @@ class Conversa(commands.Cog):
 
     async def _resumir_conversas(self) -> None:
         dia = f"{datetime.now(FUSO):%Y-%m-%d}"
-        if self.cerebro.cliente is None or (await self.memoria.gasto(dia)).custo >= self.orcamento:
+        if self.cerebro.cliente is None or self.cerebro.sem_credito or (await self.memoria.gasto(dia)).custo >= self.orcamento:
             return
         for falas in await self.memoria.para_resumir():
             pessoas = list(dict.fromkeys(fala.user_id for fala in falas))
@@ -482,6 +534,8 @@ class Conversa(commands.Cog):
             await responder(ctx, "Voltei. Sentiram falta, admitam." if acao == "ligar" else "Tá, fico quieta. Mas anotei quem foi.")
             return
         uso = await self.memoria.gasto(f"{datetime.now(FUSO):%Y-%m-%d}")
+        respostas_mes, custo_mes = await self.memoria.gasto_do_mes(f"{datetime.now(FUSO):%Y-%m}")
+        media = f", média de US$ {custo_mes / respostas_mes:.4f} por resposta" if respostas_mes else ""
         aproveitado = round(100 * uso.cache / uso.entrada) if uso.entrada else 0
         ligada = await self.memoria.ligada(ctx.guild.id)
         onde = ", ".join(f"<#{canal}>" for canal in [CANAL_GERENCIA_ID, *sorted(self.publicos.get(ctx.guild.id, ()))])
@@ -489,8 +543,9 @@ class Conversa(commands.Cog):
             ctx,
             f"**Conversa:** {'ligada' if ligada else 'desligada'} em {onde}\n"
             f"**Chave da OpenAI:** {'configurada' if self.cerebro.cliente else 'falta a variável OPENAI_API_KEY no Railway'}\n"
-            f"**Modelos:** {MODELO} no dia a dia, {MODELO_FORTE} no que é difícil\n"
+            f"**Modelos:** {MODELO} na gerência, {MODELO_ABERTO} com os membros e nos tickets\n"
             f"**Hoje:** {uso.respostas} respostas, cerca de US$ {uso.custo:.3f} de US$ {self.orcamento:.2f}\n"
+            f"**Este mês:** {respostas_mes} respostas, cerca de US$ {custo_mes:.2f}{media}\n"
             f"**Cache:** {aproveitado}% da entrada • **Buscas na web:** {uso.buscas}\n"
             f"**Ensinamentos:** {len(await self.memoria.fatos(ctx.guild.id, None))}\n"
             f"**Última falha:** {self.cerebro.ultimo_erro or 'nenhuma'}",
@@ -712,7 +767,7 @@ async def _anexos(mensagens: list[discord.Message]) -> list[dict]:
                     conteudo = (await anexo.read()).decode("utf-8", "replace")
                 except discord.HTTPException:
                     conteudo = "(não abriu)"
-                textos.append(f"[Arquivo {anexo.filename}]\n{conteudo[:20_000]}")
+                textos.append(f"[Arquivo {anexo.filename}]\n{conteudo[:12_000]}")
             else:
                 textos.append(f"[Anexo {anexo.filename} que você não consegue abrir]")
         for figurinha in mensagem.stickers:

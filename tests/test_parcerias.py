@@ -13,7 +13,7 @@ from sqlalchemy.exc import OperationalError
 
 from roxybot.cogs import parcerias
 from roxybot.equipe import CHEFES
-from roxybot.ia.cerebro import MODELO, MODELO_FORTE
+from roxybot.ia.cerebro import MODELO, MODELO_ABERTO
 from roxybot.parcerias.cartoes import cartao_equipe
 from roxybot.parcerias.convites import numero, verificar
 from roxybot.parcerias.propostas import APROVADA, ENCERRADA, EQUIPE, RECUSADA, TRIAGEM, dados_de
@@ -141,8 +141,8 @@ class ParceriasTest(ServidorComIATest):
         await self.abrir("Oi!")
         await self.escrever("Sou a dona do servidor", "Boa!")
         pedido = self.pedidos[0]
-        self.assertEqual(pedido["model"], MODELO)
-        self.assertIn("primeiro sábado do mês", pedido["input"][0]["content"][0]["text"])
+        self.assertEqual(pedido["model"], MODELO_ABERTO)
+        self.assertIn("primeiro sábado do mês", pedido["input"][1]["content"][0]["text"])
         corpo = json.dumps(pedido["input"][1:], ensure_ascii=False)
         for trecho in ("[Visitante] Lia: Sou a dona", "campeonatos juntos", "Ainda falta: tema, responsavel"):
             self.assertIn(trecho, corpo)
@@ -152,7 +152,7 @@ class ParceriasTest(ServidorComIATest):
         itens = [chamada("anotar", campo="responsavel", valor="Dona do servidor")]
         conclui = [chamada("concluir_triagem", pendencias="não leu os requisitos")]
         await self.escrever("sou a dona", itens, conclui, "Prontinho, a equipe responde aqui.", LEITURA)
-        self.assertEqual(self.pedidos[-1]["model"], MODELO_FORTE)
+        self.assertEqual(self.pedidos[-1]["model"], MODELO)
         parceria = await self.propostas.buscar(1)
         self.assertEqual(parceria.etapa, EQUIPE)
         self.assertEqual(dados_de(parceria)["responsavel"], "Dona do servidor")

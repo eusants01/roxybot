@@ -503,11 +503,18 @@ class Parcerias(commands.Cog):
     ) -> tuple[list[dict], dict[int, discord.Message]]:
         """A conversa do ticket, dizendo quem é quem, e as mensagens pelo número que a Roxy vê."""
         mensagens = [mensagem async for mensagem in canal.history(limit=HISTORICO)][::-1]
-        com_imagem = [mensagem.id for mensagem in mensagens if not mensagem.author.bot and imagem_de(mensagem)][-MAX_IMAGENS:]
+        # Na triagem, cada imagem é vista uma vez e o texto antigo vai cortado: reenviar tudo a cada resposta custa caro.
+        # Na divulgação, ela precisa do texto inteiro e do banner à mão.
+        inteiro = parceria.etapa == APROVADA
+        vistas = max((mensagem.id for mensagem in mensagens if mensagem.author == self.bot.user), default=0)
+        com_imagem = [
+            mensagem.id
+            for mensagem in mensagens
+            if not mensagem.author.bot and imagem_de(mensagem) and (inteiro or mensagem.id > vistas)
+        ][-MAX_IMAGENS:]
         falas, numeradas = [], {}
         for numero, mensagem in enumerate(mensagens, 1):
-            # Cabe uma mensagem inteira de quem não tem Nitro: a divulgação precisa ser lida até o fim.
-            texto = texto_da_mensagem(mensagem)[:2000]
+            texto = texto_da_mensagem(mensagem)[: 2000 if inteiro else 900]
             if mensagem.author == self.bot.user:
                 if texto:
                     falas.append({"role": "assistant", "content": texto})
@@ -519,7 +526,7 @@ class Parcerias(commands.Cog):
             else:
                 continue
             if arquivo := await texto_dos_arquivos(mensagem):
-                texto += f"\n[Arquivo de texto]\n{arquivo[:4000]}"
+                texto += f"\n[Arquivo de texto]\n{arquivo[: 4000 if inteiro else 900]}"
             texto += "".join(f"\n[Anexo: {anexo.filename}]" for anexo in mensagem.attachments)
             if not texto.strip():
                 continue
@@ -528,7 +535,7 @@ class Parcerias(commands.Cog):
             if mensagem.id in com_imagem:
                 fala = [
                     {"type": "input_text", "text": fala},
-                    {"type": "input_image", "image_url": imagem_de(mensagem).url, "detail": "auto"},
+                    {"type": "input_image", "image_url": imagem_de(mensagem).url, "detail": "low"},
                 ]
             falas.append({"role": "user", "content": fala})
         return falas, numeradas
