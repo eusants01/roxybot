@@ -7,10 +7,12 @@ from unittest import IsolatedAsyncioTestCase
 from unittest.mock import AsyncMock, Mock, patch
 
 import discord
+import httpx2 as httpx
+from openai import AsyncOpenAI
 
-from roxybot.cogs import boasvindas, notificarbooster, saida, vantagensbooster
+from roxybot.cogs import boasvindas, conversa, notificarbooster, parcerias, saida, vantagensbooster
 from roxybot.database import Database
-from roxybot.equipe import CANAL_GERENCIA_ID, CRIADOR_ID
+from roxybot.equipe import CANAL_GERENCIA_ID, CANAL_PARCERIAS_INFO_ID, CANAL_PARCERIAS_PEDIR_ID, CRIADOR_ID
 from roxybot.main import RoxyBot
 
 CHAT = 10**17
@@ -19,7 +21,8 @@ VANTAGENS = vantagensbooster.CANAL_BENEFICIOS_ID
 GERENCIA = CANAL_GERENCIA_ID
 # Cargo 2 é o da Roxy (administradora) e o 3 é o de moderação (Castigar membros).
 CARGO_ROXY, CARGO_MOD = 2, 3
-CANAIS = (CHAT, IMPULSOS, VANTAGENS, GERENCIA, boasvindas.CANAL_ID, saida.CANAL_ID)
+INFORMACOES, SOLICITAR = CANAL_PARCERIAS_INFO_ID, CANAL_PARCERIAS_PEDIR_ID
+CANAIS = (CHAT, IMPULSOS, VANTAGENS, GERENCIA, INFORMACOES, SOLICITAR, boasvindas.CANAL_ID, saida.CANAL_ID)
 
 
 def usuario(id_, nome):
@@ -42,6 +45,7 @@ class ServidorTest(IsolatedAsyncioTestCase):
         self.bot.http.send_message = self._enviar
         self.bot.http.edit_message = self._editar
         self.bot.http.get_message = self._buscar
+        self.bot.http.logs_from = self._historico
         busca = patch.object(discord.Guild, "query_members", AsyncMock(return_value=[]))
         busca.start()
         self.addCleanup(busca.stop)
@@ -103,6 +107,11 @@ class ServidorTest(IsolatedAsyncioTestCase):
             raise discord.NotFound(Mock(status=404, reason="x"), "x")
         return self.salvas[int(id_)]
 
+    async def _historico(self, canal, limit, before=None, after=None, around=None):
+        mensagens = [m for m in self.salvas.values() if m["channel_id"] == str(canal) and (not before or int(m["id"]) < before)]
+        mensagens = [m for m in mensagens if not after or int(m["id"]) > after]
+        return sorted(mensagens, key=lambda m: int(m["id"]), reverse=True)[:limit]
+
     async def usar(self, texto, autor=None, espera=False, canal=CHAT):
         """Devolve o que a Roxy enviou ao receber o texto no chat."""
         if not espera:
@@ -121,3 +130,58 @@ class ServidorTest(IsolatedAsyncioTestCase):
         for _, _, corpo, _ in self.enviadas:
             self.assertTrue(corpo["flags"] & (1 << 15), "toda mensagem precisa usar Componentes V2")
         return list(self.enviadas)
+
+
+USO = {
+    "input_tokens": 5000, "output_tokens": 100, "total_tokens": 5100,
+    "input_tokens_details": {"cached_tokens": 4000, "cache_write_tokens": 0},
+    "output_tokens_details": {"reasoning_tokens": 0},
+}
+
+
+def fala(texto):
+    parte = {"type": "output_text", "text": texto, "annotations": []}
+    return {"type": "message", "id": "m1", "role": "assistant", "status": "completed", "content": [parte]}
+
+
+def chamada(nome, **dados):
+    item = {"type": "function_call", "id": "f1", "call_id": "c1", "name": nome, "status": "completed"}
+    return item | {"arguments": json.dumps(dados)}
+
+
+def erro(status, codigo, texto="erro sk-segredo"):
+    return httpx.Response(status, json={"error": {"code": codigo, "message": texto, "type": "x"}})
+
+
+class ServidorComIATest(ServidorTest):
+    """O SDK oficial da OpenAI com um servidor falso, que confere os pedidos e responde."""
+
+    chave = "sk-teste"
+
+    async def asyncSetUp(self):
+        await super().asyncSetUp()
+        self.cog = self.bot.get_cog("Conversa")
+        self.memoria = self.cog.memoria
+        self.pedidos, self.respostas = [], []
+        transporte = httpx.MockTransport(self._openai)
+        self.cog.cerebro.cliente = AsyncOpenAI(
+            api_key="sk-teste", max_retries=0, http_client=httpx.AsyncClient(transport=transporte)
+        )
+        for modulo in (conversa, parcerias):
+            espera = patch.object(modulo, "JUNTAR", 0)
+            espera.start()
+            self.addCleanup(espera.stop)
+        self.bot.http.send_typing = AsyncMock()
+        self.bot.http.add_reaction = AsyncMock()
+        self.gerente = self.membro(8, "Bia")
+
+    def _openai(self, pedido):
+        corpo = json.loads(pedido.content)
+        self.pedidos.append(corpo)
+        resposta = self.respostas.pop(0)
+        if isinstance(resposta, httpx.Response):
+            return resposta
+        itens = [fala(resposta)] if isinstance(resposta, str) else resposta
+        dados = {"id": "r1", "object": "response", "created_at": 0, "model": corpo["model"], "status": "completed"}
+        dados |= {"output": itens, "usage": USO, "tools": [], "tool_choice": "auto", "parallel_tool_calls": True}
+        return httpx.Response(200, json=dados)

@@ -21,8 +21,10 @@ Os textos personalizados continuam valendo. Para voltar aos textos desta versão
 | Saída | `1567222080393711616` | Mostra o banner e o nome de quem saiu, sem notificações. |
 | Call 24h | `1588289940846940270` | Entra com o microfone e o áudio desativados. |
 | Mural de impulsos | `1588246830645383360` | Mostra o banner e avisa cada novo impulso, também com o banner. |
-| Gerência | `1569747324840841436` | Único canal onde a Roxy conversa com IA. |
+| Gerência | `1569747324840841436` | Único canal onde a Roxy conversa livremente com IA. Recebe também o cartão de cada parceria. |
 | Benefícios Booster | `1588280258669445274` | Recebe o painel de vantagens enviado por `!painel-vantagens`. |
+| Informações de parceria | `1588003687245025382` | Publica benefícios e requisitos oficiais da parceria. |
+| Solicitar parceria | `1588004311349207134` | Recebe o painel V2 e abre tickets privados. |
 
 Os botões abrem os canais no Discord. Para cada destaque aparecer, o canal precisa existir no servidor. Dê aos novos membros acesso aos dois canais.
 
@@ -46,6 +48,7 @@ roxybot/
       boasvindas.png
       saida.png
       boosters.jpg          # vantagens, mural e avisos de impulso
+      parcerias.png         # painel de solicitação de parceria
   roxybot/
     cogs/
       boasvindas.py         # saudação, sorteios e entradas
@@ -53,6 +56,7 @@ roxybot/
       presenca.py           # call e status rotativo
       vantagensbooster.py   # painel de benefícios dos dois níveis
       notificarbooster.py   # mural, avisos de impulso e teste
+      parcerias.py          # painel, tickets, decisão da equipe e prazos
       conversa.py           # quando ela responde, canais, chefes e teto de gasto
       moderacao.py          # pedidos, botões e fichas
       protecao.py           # spam, golpe e raid
@@ -65,6 +69,11 @@ roxybot/
       deteccao.py           # reconhece spam, golpe e raid
       casos.py              # medidas e histórico no banco
       cartoes.py            # cartões e botões
+    parcerias/
+      propostas.py          # dados e etapas no banco
+      convites.py           # confere o convite no Discord
+      atendente.py          # instruções da Roxy no ticket e leitura para a equipe
+      cartoes.py            # cartões, botões e formulários
     ia/
       personalidade.py      # quem ela é, como fala e seus limites
       conhecimento.py       # o que ela sabe do servidor
@@ -86,7 +95,7 @@ roxybot/
 
 Todas as mensagens usam **Componentes V2** (`LayoutView`). Para responder a um comando, chame `responder()` de `utils/componentes.py`.
 
-Os banners ficam somente em `assets/banners/`, na raiz do projeto. O `boosters.jpg` aparece no painel de vantagens, no mural e em cada aviso de impulso. Se trocar a extensão de um banner, atualize também o nome no código: `BANNER_BOOSTERS` em `utils/paineis_booster.py` ou `BANNER` em `cogs/boasvindas.py` e `cogs/saida.py`.
+Os banners ficam somente em `assets/banners/`, na raiz do projeto. O `boosters.jpg` aparece no painel de vantagens, no mural e em cada aviso de impulso. Se trocar a extensão de um banner, atualize também o nome no código: `BANNER_BOOSTERS` em `utils/paineis_booster.py` ou `BANNER` em `cogs/boasvindas.py` e `cogs/saida.py`. O Railway só consegue usar os arquivos incluídos no Git e enviados no deploy; confirme que o banner novo não aparece como arquivo não rastreado antes de publicar.
 
 O painel de vantagens só é enviado por `!painel-vantagens`. Se ele já existir no canal, o comando atualiza a mensagem em vez de publicar outra.
 
@@ -106,7 +115,7 @@ Os comandos abaixo só respondem no canal da gerência, exceto `!configurar-regi
 | Relatório | `!relatorio [dias]`, e toda segunda às 10h no canal da gerência |
 | Registro | `!configurar-registro #canal` guarda mensagens apagadas e editadas, punições, cargos e canais. Conversas da gerência ficam de fora |
 
-Permissões necessárias no servidor: Gerenciar mensagens, Castigar membros, Expulsar membros, Banir membros, Gerenciar servidor e Ver registro de auditoria. O cargo da Roxy precisa ficar acima dos cargos que ela vai moderar. `!protecao` mostra o que falta.
+Permissões necessárias no servidor: Gerenciar mensagens, Castigar membros, Expulsar membros, Banir membros, Gerenciar servidor e Ver registro de auditoria. O cargo da Roxy precisa ficar acima dos cargos que ela vai moderar. `!protecao` mostra o que falta. As parcerias pedem também Gerenciar canais e Gerenciar cargos.
 
 Os limites de spam e raid ficam no topo de `moderacao/deteccao.py`; os IDs da equipe e do canal, em `equipe.py`.
 
@@ -132,6 +141,45 @@ A Roxy responde no canal da gerência quando alguém diz o nome dela, a menciona
 | Mudar o jeito dela | Edite `PERSONALIDADE`, em `ia/personalidade.py` |
 
 Vão para a OpenAI as mensagens dirigidas a ela, os anexos delas, a mensagem respondida, as lembranças de quem fala e os resumos de conversas anteriores. As outras mensagens do canal só vão quando alguém pede para ela ler ou resumir o que rolou. As conversas ficam três dias no banco; depois, restam só os resumos.
+
+## Tickets de parceria
+
+`!painel-parcerias` publica ou atualiza o painel em `1588004311349207134`. O painel aponta para as informações oficiais em `1588003687245025382` e abre um formulário com comunidade, link público, porte aproximado e proposta.
+
+**No ticket**
+
+- Cada pessoa mantém no máximo um ticket aberto. O canal é privado para o solicitante, administradores e cargos com **Gerenciar canais**, **Gerenciar servidor** ou **Gerenciar mensagens**.
+- A Roxy confere o convite no Discord: se funciona, se expira, quantos membros tem e quando o servidor foi criado.
+- Ela conversa direto no canal, com a proposta e a conversa inteiras em mãos, e anota o que falta. Benefícios e requisitos são lidos do canal de informações; uma mudança lá vale em até dez minutos.
+- Ela não aprova, não recusa e não promete nada. Quando alguém da equipe escreve ou usa **Assumir**, ela só fala se for chamada pelo nome.
+
+**Na gerência**
+
+- Cada proposta tem um único cartão, atualizado sozinho, com os dados, a conferência do convite, as propostas anteriores e a leitura da Roxy. Nada disso aparece no ticket.
+- **Aprovar** e **Recusar** pedem um recado, que vai para o ticket. A aprovação mantém o canal aberto; a recusa encerra.
+- Ao encerrar, a conversa vai para a gerência em um arquivo de texto e o solicitante não escreve mais. **Apagar canal** remove o ticket.
+- Pergunte à Roxy "como estão as parcerias?" ou pelo número de uma delas.
+
+**Prazos**
+
+| Situação | O que acontece |
+|---|---|
+| Triagem sem resposta do visitante por 24 horas | A Roxy lembra a pessoa no ticket. |
+| Triagem sem resposta do visitante por 72 horas | O ticket é encerrado. |
+| Equipe sem responder por 24 horas | A Roxy cobra a gerência uma vez. |
+| 40 respostas da Roxy no mesmo ticket | Só a equipe continua. |
+
+Os prazos ficam no topo de `roxybot/cogs/parcerias.py`.
+
+As mensagens do ticket, a proposta e o link vão para a OpenAI, e o cartão de abertura avisa isso à pessoa. Nada entra na memória de conversas da Roxy. Sem chave, com a IA desligada ou com o orçamento do dia gasto, o ticket abre do mesmo jeito e a equipe é chamada.
+
+Permissões na categoria do painel: **Gerenciar canais**, **Gerenciar cargos**, **Ver canais**, **Enviar mensagens**, **Anexar arquivos** e **Ler histórico**.
+
+O painel e os cartões usam Componentes V2. A imagem precisa estar em `assets/banners/parcerias.png` na raiz do projeto. O comando `!painel-parcerias` atualiza a publicação registrada no banco em vez de criar painéis duplicados.
+
+Para personalizar o painel, edite o bloco `EDIÇÃO DO PAINEL DE PARCERIAS` no topo de `roxybot/cogs/parcerias.py`. Nele ficam `PAINEL_TITULO`, `PAINEL_DESCRICAO`, `PAINEL_INSTRUCOES`, `PAINEL_NOTA`, `PAINEL_BOTAO_TEXTO`, `PAINEL_BOTAO_EMOJI` e `PAINEL_COR`. O nome do banner fica logo acima do bloco, e os canais ficam em `roxybot/equipe.py`.
+
+Sem o banner, o painel é publicado só com o texto e o comando avisa. Nesse caso, confirme que `assets/banners/parcerias.png` foi adicionado ao Git. Um arquivo que existe apenas no computador e aparece como não rastreado não chega ao Railway.
 
 ## Configurar no Discord
 
@@ -188,6 +236,7 @@ Na primeira inicialização, o bot cria as tabelas necessárias no banco.
 - `guild_settings`: canal de entrada, canal de saída e textos personalizáveis por servidor.
 - `member_events`: registros de entrada e saída com servidor, membro, nome exibido e horário.
 - `mod_casos`: pedidos e medidas de moderação, com quem pediu e quem decidiu.
+- `parcerias`: propostas, etapa, conferência do convite, leitura da Roxy e quem decidiu.
 - `ia_*`: memória, vínculos, ensinamentos, lembretes e gastos da conversa.
 - `panel_publications`: IDs das mensagens fixas de apoio, para impedir que os painéis se repitam após reinícios.
 

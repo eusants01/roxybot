@@ -33,7 +33,7 @@ BUSCA_WEB = {
 }
 
 
-def _ferramenta(nome: str, descricao: str, **campos: dict) -> dict:
+def ferramenta(nome: str, descricao: str, **campos: dict) -> dict:
     return {
         "type": "function",
         "name": nome,
@@ -48,120 +48,126 @@ def _ferramenta(nome: str, descricao: str, **campos: dict) -> dict:
     }
 
 
-def _campo(tipo, descricao: str, **extra) -> dict:
+def campo(tipo, descricao: str, **extra) -> dict:
     return {"type": tipo, "description": descricao, **extra}
 
 
 FERRAMENTAS = [
     BUSCA_WEB,
-    _ferramenta(
+    ferramenta(
         "lembrar",
         "Guarda um fato leve e duradouro que a pessoa contou sobre si mesma.",
-        fato=_campo("string", "Frase curta em terceira pessoa."),
-        substitui=_campo(["integer", "null"], "Número da lembrança que este fato corrige, ou null."),
+        fato=campo("string", "Frase curta em terceira pessoa."),
+        substitui=campo(["integer", "null"], "Número da lembrança que este fato corrige, ou null."),
     ),
-    _ferramenta(
+    ferramenta(
         "esquecer",
         "Apaga uma lembrança de quem está falando, quando a pessoa pedir.",
-        numero=_campo("integer", "Número da lembrança no contexto."),
+        numero=campo("integer", "Número da lembrança no contexto."),
     ),
-    _ferramenta(
+    ferramenta(
         "buscar_memorias",
         "Procura em conversas antigas deste canal e nas lembranças de quem está falando.",
-        assunto=_campo("string", "O assunto, em poucas palavras."),
+        assunto=campo("string", "O assunto, em poucas palavras."),
     ),
-    _ferramenta(
+    ferramenta(
         "aprender",
         "Guarda para sempre uma informação sobre o servidor: regra, cargo, evento, equipe, jeito de funcionar. Só Sants e "
         "Queiroz podem ensinar.",
-        informacao=_campo("string", "Texto completo e claro, que faça sentido sozinho."),
-        substitui=_campo(["integer", "null"], "Número do ensinamento que este corrige, ou null."),
+        informacao=campo("string", "Texto completo e claro, que faça sentido sozinho."),
+        substitui=campo(["integer", "null"], "Número do ensinamento que este corrige, ou null."),
     ),
-    _ferramenta(
+    ferramenta(
         "desaprender",
         "Apaga um ensinamento sobre o servidor. Só Sants e Queiroz podem pedir.",
-        numero=_campo("integer", "Número do ensinamento."),
+        numero=campo("integer", "Número do ensinamento."),
     ),
-    _ferramenta(
+    ferramenta(
         "mencionar",
         "Prepara a menção que notifica alguém. Use sempre que pedirem para mencionar, marcar, chamar, avisar ou pingar. "
         "Devolve o código <@ID> para você escrever na resposta. Cargos só funcionam se Sants ou Queiroz pedirem.",
-        pessoas=_campo(
+        pessoas=campo(
             "array", "Nomes, apelidos ou IDs. 'eu' é quem está falando. Vazio se for só cargo.", items={"type": "string"}
         ),
-        cargos=_campo("array", "Nomes de cargos. Normalmente vazio.", items={"type": "string"}),
+        cargos=campo("array", "Nomes de cargos. Normalmente vazio.", items={"type": "string"}),
     ),
-    _ferramenta(
+    ferramenta(
         "pedir_moderacao",
         "Abre um pedido de medida contra alguém. Não aplica nada: publica um cartão com botões, e Sants ou Queiroz confirmam. "
         "Use só quando pedirem com clareza, nunca por piada ou por sua conta. liberar tira um castigo.",
-        medida=_campo("string", "Qual medida.", enum=list(MEDIDAS)),
-        pessoa=_campo("string", "Nome, menção ou ID. Para desbanir ou para quem já saiu, use o ID."),
-        motivo=_campo("string", "Motivo educado e objetivo, com o que a gerência contou. A pessoa pode ler."),
-        minutos=_campo("integer", "Duração do castigo, até 40320 (28 dias). 0 nas outras medidas."),
+        medida=campo("string", "Qual medida.", enum=list(MEDIDAS)),
+        pessoa=campo("string", "Nome, menção ou ID. Para desbanir ou para quem já saiu, use o ID."),
+        motivo=campo("string", "Motivo educado e objetivo, com o que a gerência contou. A pessoa pode ler."),
+        minutos=campo("integer", "Duração do castigo, até 40320 (28 dias). 0 nas outras medidas."),
     ),
-    _ferramenta(
+    ferramenta(
         "ver_ficha",
         "Mostra conta, cargos, castigo atual e histórico de medidas de alguém.",
-        pessoa=_campo("string", "Nome, menção ou ID."),
+        pessoa=campo("string", "Nome, menção ou ID."),
     ),
-    _ferramenta("ver_pedidos", "Lista os pedidos de moderação que esperam decisão."),
-    _ferramenta(
+    ferramenta("ver_pedidos", "Lista os pedidos de moderação que esperam decisão."),
+    ferramenta(
+        "ver_parcerias",
+        "Mostra as propostas de parceria abertas ou, com o número, tudo sobre uma: dados, conferência do convite e leitura. "
+        "Aprovar ou recusar é só pelos botões do cartão.",
+        numero=campo(["integer", "null"], "Número da proposta, ou null para listar as abertas."),
+    ),
+    ferramenta(
         "ver_relatorio",
         "Resumo de entradas, saídas, impulsos e moderação do servidor.",
-        dias=_campo("integer", "Período, de 1 a 90. Uma semana é 7."),
+        dias=campo("integer", "Período, de 1 a 90. Uma semana é 7."),
     ),
-    _ferramenta(
+    ferramenta(
         "mudar_sotaque",
         "Troca o seu sotaque de vez. Só Sants e Queiroz podem pedir.",
-        sotaque=_campo(
+        sotaque=campo(
             "string",
             "neutro tira o sotaque; surpresa sorteia um por dia.",
             enum=[sotaques.NEUTRO, sotaques.SURPRESA, *sotaques.SOTAQUES],
         ),
-        intensidade=_campo("string", "Padrão medio.", enum=list(sotaques.INTENSIDADES)),
+        intensidade=campo("string", "Padrão medio.", enum=list(sotaques.INTENSIDADES)),
     ),
-    _ferramenta(
+    ferramenta(
         "sortear",
         "Sorteio aleatório de verdade. opcoes: sorteia entre a lista enviada (serve para dado e cara ou coroa). Os outros "
         "sorteiam pessoas, sem bots: membros do servidor, boosters, quem está em call agora ou quem tem um cargo.",
-        entre=_campo("string", "De onde sortear.", enum=["opcoes", "membros", "boosters", "call", "cargo"]),
-        opcoes=_campo("array", "Só para opcoes; senão, vazio.", items={"type": "string"}),
-        cargo=_campo(["string", "null"], "Nome do cargo, só para cargo."),
-        quantidade=_campo("integer", "Quantos sair, de 1 a 10. Padrão 1."),
+        entre=campo("string", "De onde sortear.", enum=["opcoes", "membros", "boosters", "call", "cargo"]),
+        opcoes=campo("array", "Só para opcoes; senão, vazio.", items={"type": "string"}),
+        cargo=campo(["string", "null"], "Nome do cargo, só para cargo."),
+        quantidade=campo("integer", "Quantos sair, de 1 a 10. Padrão 1."),
     ),
-    _ferramenta(
+    ferramenta(
         "criar_lembrete",
         "Agenda um aviso neste canal, que menciona a pessoa na hora. Preencha em_minutos OU quando, e null no outro.",
-        texto=_campo("string", "Do que lembrar, em até 200 caracteres."),
-        para=_campo(["string", "null"], "Nome de quem deve ser avisado, ou null se for quem está falando."),
-        em_minutos=_campo(["integer", "null"], "Para pedidos como 'daqui a 20 minutos'."),
-        quando=_campo(["string", "null"], "Data e hora de Brasília, AAAA-MM-DDTHH:MM."),
+        texto=campo("string", "Do que lembrar, em até 200 caracteres."),
+        para=campo(["string", "null"], "Nome de quem deve ser avisado, ou null se for quem está falando."),
+        em_minutos=campo(["integer", "null"], "Para pedidos como 'daqui a 20 minutos'."),
+        quando=campo(["string", "null"], "Data e hora de Brasília, AAAA-MM-DDTHH:MM."),
     ),
-    _ferramenta(
+    ferramenta(
         "criar_enquete",
         "Publica uma enquete do Discord neste canal, quando pedirem.",
-        pergunta=_campo("string", "Até 300 caracteres."),
-        opcoes=_campo("array", "De 2 a 10, com até 55 caracteres.", items={"type": "string"}),
-        horas=_campo("integer", "Duração de 1 a 168. Padrão 24."),
-        multipla=_campo("boolean", "Se cada pessoa pode marcar mais de uma."),
+        pergunta=campo("string", "Até 300 caracteres."),
+        opcoes=campo("array", "De 2 a 10, com até 55 caracteres.", items={"type": "string"}),
+        horas=campo("integer", "Duração de 1 a 168. Padrão 24."),
+        multipla=campo("boolean", "Se cada pessoa pode marcar mais de uma."),
     ),
-    _ferramenta(
+    ferramenta(
         "ver_servidor",
         "Consulta dados atuais do servidor. geral: membros, impulsos e idade. canais: lista por categoria. cargos: cargos e "
         "quantas pessoas têm. boosters: quem impulsiona. eventos: agenda. calls: quem está em cada call agora. movimento: entradas e "
         "saídas registradas. membro: entrada e cargos de alguém.",
-        assunto=_campo(
+        assunto=campo(
             "string",
             "O que consultar.",
             enum=["geral", "canais", "cargos", "boosters", "eventos", "calls", "movimento", "membro"],
         ),
-        membro=_campo(["string", "null"], "Nome, menção ou ID, só para o assunto membro."),
+        membro=campo(["string", "null"], "Nome, menção ou ID, só para o assunto membro."),
     ),
-    _ferramenta(
+    ferramenta(
         "ler_canal",
         "Lê as últimas mensagens deste canal. Use só quando pedirem um resumo ou perguntarem o que rolou ou foi dito.",
-        quantidade=_campo("integer", "De 10 a 100."),
+        quantidade=campo("integer", "De 10 a 100."),
     ),
 ]
 
@@ -191,6 +197,7 @@ class Ferramentas:
             "ver_ficha": self._ver_ficha,
             "ver_pedidos": self._ver_pedidos,
             "ver_relatorio": self._ver_relatorio,
+            "ver_parcerias": self._ver_parcerias,
             "mudar_sotaque": self._mudar_sotaque,
             "sortear": self._sortear,
             "criar_lembrete": self._criar_lembrete,
@@ -314,6 +321,9 @@ class Ferramentas:
 
     async def _ver_pedidos(self, dados: dict) -> str:
         return await self.bot.get_cog("Moderacao").texto_pendentes(self._servidor)
+
+    async def _ver_parcerias(self, dados: dict) -> str:
+        return await self.bot.get_cog("Parcerias").texto_situacao(self._servidor.id, dados.get("numero"))
 
     async def _ver_relatorio(self, dados: dict) -> str:
         return await self.bot.get_cog("Relatorio").texto(self._servidor, min(90, max(1, int(dados["dias"]))))

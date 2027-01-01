@@ -15,7 +15,7 @@ def nome_limpo(pessoa: discord.abc.User) -> str:
 
 
 def texto_da_mensagem(mensagem: discord.Message) -> str:
-    """O texto de uma mensagem comum ou feita com Componentes V2."""
+    """O texto de uma mensagem comum, com embed ou feita com Componentes V2."""
     partes = [mensagem.clean_content] if mensagem.content else []
 
     def visitar(componente) -> None:
@@ -24,6 +24,9 @@ def texto_da_mensagem(mensagem: discord.Message) -> str:
         for filho in getattr(componente, "children", ()):
             visitar(filho)
 
+    for embed in (embed for embed in mensagem.embeds if embed.type == "rich"):
+        partes += [texto for texto in (embed.title, embed.description) if texto]
+        partes += [f"{campo.name}: {campo.value}" for campo in embed.fields]
     for componente in mensagem.components:
         visitar(componente)
     return "\n".join(partes).strip()

@@ -28,7 +28,7 @@ class ComandosTest(ServidorTest):
 
     async def test_painel_tem_um_comando_e_nao_duplica(self):
         paineis = [c.name for c in self.bot.commands if "painel" in c.name]
-        self.assertEqual(paineis, ["painel-vantagens"])
+        self.assertCountEqual(paineis, ["painel-vantagens", "painel-parcerias"])
         for esperado in ("envia", "edita"):
             acao, canal, _, anexos = (await self.usar("!painel-vantagens"))[0]
             self.assertEqual((acao, canal, anexos), (esperado, VANTAGENS, ["boosters.jpg"]))

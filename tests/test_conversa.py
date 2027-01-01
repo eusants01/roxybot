@@ -5,12 +5,10 @@ import json
 import time
 from datetime import datetime
 from unittest import TestCase
-from unittest.mock import AsyncMock, Mock, patch
+from unittest.mock import Mock, patch
 
 import discord
-import httpx2 as httpx
-from base import CHAT, GERENCIA, ServidorTest
-from openai import AsyncOpenAI
+from base import CHAT, GERENCIA, ServidorComIATest, chamada, erro
 from sqlalchemy import update
 
 from roxybot.cogs import conversa
@@ -22,57 +20,8 @@ from roxybot.models import IAPessoa
 from roxybot.utils.membros import achar_membros
 from roxybot.utils.texto import dividir
 
-USO = {
-    "input_tokens": 5000, "output_tokens": 100, "total_tokens": 5100,
-    "input_tokens_details": {"cached_tokens": 4000, "cache_write_tokens": 0},
-    "output_tokens_details": {"reasoning_tokens": 0},
-}
 
-
-def fala(texto):
-    parte = {"type": "output_text", "text": texto, "annotations": []}
-    return {"type": "message", "id": "m1", "role": "assistant", "status": "completed", "content": [parte]}
-
-
-def chamada(nome, **dados):
-    item = {"type": "function_call", "id": "f1", "call_id": "c1", "name": nome, "status": "completed"}
-    return item | {"arguments": json.dumps(dados)}
-
-
-def erro(status, codigo, texto="erro sk-segredo"):
-    return httpx.Response(status, json={"error": {"code": codigo, "message": texto, "type": "x"}})
-
-
-class ConversaTest(ServidorTest):
-    chave = "sk-teste"
-
-    async def asyncSetUp(self):
-        await super().asyncSetUp()
-        self.cog = self.bot.get_cog("Conversa")
-        self.memoria = self.cog.memoria
-        self.pedidos, self.respostas = [], []
-        transporte = httpx.MockTransport(self._openai)
-        self.cog.cerebro.cliente = AsyncOpenAI(
-            api_key="sk-teste", max_retries=0, http_client=httpx.AsyncClient(transport=transporte)
-        )
-        espera = patch.object(conversa, "JUNTAR", 0)
-        espera.start()
-        self.addCleanup(espera.stop)
-        self.bot.http.send_typing = AsyncMock()
-        self.bot.http.add_reaction = AsyncMock()
-        self.gerente = self.membro(8, "Bia")
-
-    def _openai(self, pedido):
-        corpo = json.loads(pedido.content)
-        self.pedidos.append(corpo)
-        resposta = self.respostas.pop(0)
-        if isinstance(resposta, httpx.Response):
-            return resposta
-        itens = [fala(resposta)] if isinstance(resposta, str) else resposta
-        dados = {"id": "r1", "object": "response", "created_at": 0, "model": corpo["model"], "status": "completed"}
-        dados |= {"output": itens, "usage": USO, "tools": [], "tool_choice": "auto", "parallel_tool_calls": True}
-        return httpx.Response(200, json=dados)
-
+class ConversaTest(ServidorComIATest):
     async def falar(self, texto, *respostas, autor=None, canal=GERENCIA, **extras):
         """Manda a mensagem no canal e devolve os textos que a Roxy enviou."""
         self.respostas = list(respostas)

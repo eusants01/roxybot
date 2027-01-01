@@ -1,13 +1,14 @@
 """Exercita a manutenção da call e a rotação sem conectar ao Discord."""
 
 from unittest import IsolatedAsyncioTestCase
-from unittest.mock import Mock
+from unittest.mock import AsyncMock, Mock, patch
 
 import discord
 from discord.ext import commands
 
 from roxybot.cogs.presenca import FRASES, Presenca
 from roxybot.main import RoxyBot
+from roxybot.parcerias.propostas import Propostas
 
 
 class PresencaTest(IsolatedAsyncioTestCase):
@@ -82,6 +83,9 @@ class PresencaTest(IsolatedAsyncioTestCase):
             self.assertEqual(atividade["state"], frase)
 
     async def test_inicializacao_e_encerramento(self):
+        abertas = patch.object(Propostas, "abertas", AsyncMock(return_value=[]))
+        abertas.start()
+        self.addCleanup(abertas.stop)
         async with RoxyBot(Mock(), "!") as bot:
             await bot.setup_hook()
             self.assertTrue(bot.intents.voice_states)

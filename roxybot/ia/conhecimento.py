@@ -5,6 +5,7 @@ import re
 import discord
 
 from ..cogs import boasvindas, notificarbooster, presenca, saida, vantagensbooster
+from ..equipe import CANAL_PARCERIAS_INFO_ID, CANAL_PARCERIAS_PEDIR_ID
 
 MAX_EMOJIS = 60
 MAX_FIGURINHAS = 30
@@ -20,6 +21,7 @@ def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]]) -> str:
         f"- Sorteios: <#{boasvindas.CANAL_SORTEIOS_ID}>. Eventos: <#{boasvindas.CANAL_EVENTOS_ID}>.\n"
         f"- Mural de impulsos: <#{notificarbooster.CANAL_IMPULSOS_ID}>. Você agradece cada novo booster.\n"
         f"- Vantagens de booster: <#{vantagensbooster.CANAL_BENEFICIOS_ID}>.\n"
+        f"- Parcerias: informações em <#{CANAL_PARCERIAS_INFO_ID}> e pedidos em <#{CANAL_PARCERIAS_PEDIR_ID}>.\n"
         f"- Você fica 24 horas na call <#{presenca.CANAL_VOZ_ID}>, sem ouvir nem falar.\n"
         "- Seus comandos estão em `!ajuda-roxy`. Os de configuração pedem Gerenciar Servidor.",
         "# VANTAGENS DE APOIADOR (iguais às do painel)\n" + _vantagens(),

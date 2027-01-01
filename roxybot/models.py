@@ -88,6 +88,31 @@ class ModCaso(Base):
     decidido_em: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
+class Parceria(Base):
+    """Proposta de parceria e seu ticket (ver parcerias/propostas.py)."""
+
+    __tablename__ = "parcerias"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int] = mapped_column(BigInteger, nullable=False, unique=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    dados: Mapped[str] = mapped_column(Text, nullable=False)
+    etapa: Mapped[str] = mapped_column(String(20), nullable=False)
+    aberta: Mapped[bool] = mapped_column(Boolean, nullable=False, index=True)
+    # Conferência do convite e leitura da Roxy. Só a equipe vê.
+    verificacao: Mapped[str] = mapped_column(Text, nullable=False)
+    dossie: Mapped[str] = mapped_column(Text, nullable=False)
+    convite_servidor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    cartao_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    assumida_por: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    decidida_por: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    respostas: Mapped[int] = mapped_column(Integer, nullable=False)
+    avisos: Mapped[int] = mapped_column(Integer, nullable=False)
+    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    ativo_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 # Tabelas da IA (ver ia/memoria.py). Os horários são segundos desde 1970.
 
 
