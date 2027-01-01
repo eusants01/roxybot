@@ -17,8 +17,17 @@ MAX_EMOJIS = 60
 MAX_FIGURINHAS = 30
 
 
-def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]]) -> str:
+def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]], *, publico: bool = False) -> str:
     """Fatos garantidos pelo código, emojis do servidor e o que os chefes ensinaram."""
+    parcerias = (
+        f"- Parcerias: informações em <#{CANAL_PARCERIAS_INFO_ID}> e pedidos em <#{CANAL_PARCERIAS_PEDIR_ID}>. "
+        f"Os parceiros aparecem em <#{CANAL_PARCEIROS_ID}>.\n"
+    )
+    if not publico:
+        parcerias += (
+            f"- Parcerias, por dentro: a equipe decide as solicitações em <#{CANAL_PARCERIAS_SOLICITACOES_ID}> e libera os "
+            f"textos em <#{CANAL_PARCERIAS_TEXTOS_ID}>.\n"
+        )
     partes = [
         "# O QUE VOCÊ SABE DO CONNECT CLUB\n"
         "- Escreva canais como <#ID>, para virarem links.\n"
@@ -27,10 +36,8 @@ def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]]) -> str:
         f"- Sorteios: <#{boasvindas.CANAL_SORTEIOS_ID}>. Eventos: <#{boasvindas.CANAL_EVENTOS_ID}>.\n"
         f"- Mural de impulsos: <#{notificarbooster.CANAL_IMPULSOS_ID}>. Você agradece cada novo booster.\n"
         f"- Vantagens de booster: <#{vantagensbooster.CANAL_BENEFICIOS_ID}>.\n"
-        f"- Parcerias: informações em <#{CANAL_PARCERIAS_INFO_ID}> e pedidos em <#{CANAL_PARCERIAS_PEDIR_ID}>. "
-        f"A equipe decide as solicitações em <#{CANAL_PARCERIAS_SOLICITACOES_ID}> e libera os textos em "
-        f"<#{CANAL_PARCERIAS_TEXTOS_ID}>; os parceiros saem em <#{CANAL_PARCEIROS_ID}>.\n"
-        f"- Você fica 24 horas na call <#{presenca.CANAL_VOZ_ID}>, sem ouvir nem falar.\n"
+        + parcerias
+        + f"- Você fica 24 horas na call <#{presenca.CANAL_VOZ_ID}>, sem ouvir nem falar.\n"
         "- Seus comandos estão em `!ajuda-roxy`. Os de configuração pedem Gerenciar Servidor.",
         "# VANTAGENS DE APOIADOR (iguais às do painel)\n" + _vantagens(),
     ]
@@ -38,7 +45,11 @@ def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]]) -> str:
         partes.append(
             "# O QUE SANTS E QUEIROZ TE ENSINARAM\n"
             "Informação oficial. Se conflitar com outra coisa, isto vale.\n"
-            + "\n".join(f"#{id_} {texto}" for id_, texto in ensinamentos)
+            + "\n".join(f"- {texto}" if publico else f"#{id_} {texto}" for id_, texto in ensinamentos)
+        )
+    elif publico:
+        partes.append(
+            "# REGRAS E DETALHES DO SERVIDOR\nVocê só sabe o que está acima. Perguntaram outra coisa? Diga que não sabe e indique a equipe."
         )
     else:
         partes.append(

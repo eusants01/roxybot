@@ -143,9 +143,10 @@ class SetupCommands(commands.Cog):
             "**Conversa** (no canal da gerência)\n"
             "Me chame pelo nome, me mencione ou responda uma mensagem minha.\n"
             f"`{p}roxy-ia [ligar|desligar]` — estado, gasto do dia e chave geral\n"
+            f"`{p}canais-roxy [liberar|remover] #canal` — onde eu converso com os membros\n"
             f"`{p}sotaque [nome] [leve|medio|forte]` — mostra ou troca meu sotaque\n"
             f"`{p}memorias [apagar|ligar|desligar]` — o que eu guardo de você\n"
-            f"`{p}ensinamentos [apagar número]` — o que me ensinaram do servidor\n\n"
+            f"`{p}ensinamentos [apagar|publicar|ocultar] número` — o que me ensinaram\n\n"
             "**Testes**\n"
             f"`{p}teste-boasvindas [@membro]`, `{p}teste-saida [@membro]`, "
             f"`{p}teste-booster [@membro]`",

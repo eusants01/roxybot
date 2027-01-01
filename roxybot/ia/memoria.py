@@ -8,13 +8,15 @@ from dataclasses import dataclass
 from sqlalchemy import delete, func, or_, select, update
 
 from ..database import Database
-from ..models import IAAjuste, IAEstado, IAFala, IAFato, IALembrete, IAPessoa, IAResumo, IAUso
+from ..models import IAAjuste, IAEstado, IAFala, IAFato, IAFatoPublico, IALembrete, IAPessoa, IAResumo, IAUso
 
 DIA = 24 * 3600
 MAX_FATOS_PESSOA = 60
 MAX_ENSINAMENTOS = 120
 MAX_LEMBRETES = 10
 GUARDAR_FALAS = 3 * DIA
+# Canais liberados para os membros, separados por vírgula, na tabela de ajustes.
+CANAIS_PUBLICOS = "canais_publicos"
 # O rancor esfria sozinho, um ponto a cada dois dias.
 RANCOR_ESFRIA = 2 * DIA
 # Uma conversa vira resumo quando esfria ou quando fica longa.
@@ -93,6 +95,17 @@ class Memoria:
                 await sessao.merge(IAAjuste(guild_id=servidor, chave=chave, valor=valor))
             await sessao.commit()
 
+    async def canais_publicos(self) -> dict[int, set[int]]:
+        """Canais liberados de cada servidor."""
+        async with self.sessions() as sessao:
+            linhas = await sessao.execute(
+                select(IAAjuste.guild_id, IAAjuste.valor).where(IAAjuste.chave == CANAIS_PUBLICOS)
+            )
+            return {servidor: {int(canal) for canal in valor.split(",") if canal} for servidor, valor in linhas}
+
+    async def definir_canais_publicos(self, servidor: int, canais: set[int]) -> None:
+        await self.ajustar(servidor, **{CANAIS_PUBLICOS: ",".join(map(str, sorted(canais)))})
+
     # Falas ----------------------------------------------------------------------
     async def guardar_fala(
         self, servidor: int, canal: int, pessoa: int, nome: str, pergunta: str, resposta: str, *, resumir: bool
@@ -122,9 +135,14 @@ class Memoria:
             await sessao.commit()
 
     # Lembranças e ensinamentos --------------------------------------------------
-    async def fatos(self, servidor: int, pessoa: int | None) -> list[tuple[int, str]]:
-        """Lembranças de alguém ou, com pessoa=None, o que os chefes ensinaram sobre o servidor."""
+    async def fatos(self, servidor: int, pessoa: int | None, *, publico: bool = False) -> list[tuple[int, str]]:
+        """Lembranças de alguém ou, com pessoa=None, o que os chefes ensinaram sobre o servidor.
+
+        Com publico=True, só o que pode aparecer nos canais liberados.
+        """
         dono = IAFato.user_id.is_(None) if pessoa is None else IAFato.user_id == pessoa
+        if publico:
+            dono &= IAFato.id.in_(select(IAFatoPublico.fato_id))
         async with self.sessions() as sessao:
             linhas = await sessao.execute(
                 select(IAFato.id, IAFato.texto).where(IAFato.guild_id == servidor, dono).order_by(IAFato.id)
@@ -132,27 +150,38 @@ class Memoria:
             return [(id_, texto) for id_, texto in linhas]
 
     async def guardar_fato(
-        self, servidor: int, pessoa: int | None, texto: str, autor: int, substitui: int | None = None
+        self, servidor: int, pessoa: int | None, texto: str, autor: int, substitui: int | None = None, *,
+        publico: bool = False,
     ) -> str:
+        """Com publico=True, o fato também vale nos canais liberados. O que vem da gerência fica só lá."""
         texto = " ".join(texto.split())[:500]
         if not texto:
             return "Nada para guardar."
         if pessoa is not None and e_privado(texto):
             return "Recusado: parece informação pessoal sensível. Não foi guardado."
         existentes = await self.fatos(servidor, pessoa)
-        if any(texto.casefold() == antigo.casefold() for _, antigo in existentes):
+        repetido = next((id_ for id_, antigo in existentes if texto.casefold() == antigo.casefold()), None)
+        if repetido is not None:
+            if publico:
+                await self.publicar_fato(servidor, pessoa, repetido, True)
             return "Isso já estava guardado."
+        # De um canal liberado, não dá para alterar o que foi dito na gerência.
+        alteraveis = await self.fatos(servidor, pessoa, publico=True) if publico and pessoa is not None else existentes
         async with self.sessions() as sessao:
-            if substitui in {id_ for id_, _ in existentes}:
+            if substitui in {id_ for id_, _ in alteraveis}:
                 await sessao.execute(update(IAFato).where(IAFato.id == substitui).values(texto=texto, autor_id=autor))
+                await self._marcar(sessao, substitui, publico)
                 await sessao.commit()
                 return f"Atualizado (#{substitui})."
             if pessoa is None and len(existentes) >= MAX_ENSINAMENTOS:
                 return "Recusado: a lista de ensinamentos está cheia. É preciso apagar algum."
             novo = IAFato(guild_id=servidor, user_id=pessoa, texto=texto, autor_id=autor, criado_em=int(time.time()))
             sessao.add(novo)
+            await sessao.flush()
+            await self._marcar(sessao, novo.id, publico)
             if pessoa is not None and len(existentes) >= MAX_FATOS_PESSOA:
                 await sessao.execute(delete(IAFato).where(IAFato.id == existentes[0][0]))
+                await self._marcar(sessao, existentes[0][0], False)
             await sessao.commit()
             return f"Guardado (#{novo.id})."
 
@@ -160,8 +189,26 @@ class Memoria:
         dono = IAFato.user_id.is_(None) if pessoa is None else IAFato.user_id == pessoa
         async with self.sessions() as sessao:
             resultado = await sessao.execute(delete(IAFato).where(IAFato.id == id_, IAFato.guild_id == servidor, dono))
+            if resultado.rowcount:
+                await self._marcar(sessao, id_, False)
             await sessao.commit()
             return resultado.rowcount > 0
+
+    async def publicar_fato(self, servidor: int, pessoa: int | None, id_: int, publico: bool) -> bool:
+        """Libera ou esconde um fato nos canais abertos."""
+        if id_ not in {existente for existente, _ in await self.fatos(servidor, pessoa)}:
+            return False
+        async with self.sessions() as sessao:
+            await self._marcar(sessao, id_, publico)
+            await sessao.commit()
+        return True
+
+    @staticmethod
+    async def _marcar(sessao, id_: int, publico: bool) -> None:
+        if publico:
+            await sessao.merge(IAFatoPublico(fato_id=id_))
+        else:
+            await sessao.execute(delete(IAFatoPublico).where(IAFatoPublico.fato_id == id_))
 
     # Resumos --------------------------------------------------------------------
     async def para_resumir(self) -> list[list[IAFala]]:
@@ -264,6 +311,8 @@ class Memoria:
     async def esquecer_pessoa(self, servidor: int, pessoa: int) -> None:
         """Apaga lembranças, falas, vínculo e todo resumo de conversa em que a pessoa esteve."""
         async with self.sessions() as sessao:
+            seus = select(IAFato.id).where(IAFato.guild_id == servidor, IAFato.user_id == pessoa)
+            await sessao.execute(delete(IAFatoPublico).where(IAFatoPublico.fato_id.in_(seus)))
             for tabela in (IAFato, IAFala, IAPessoa):
                 await sessao.execute(delete(tabela).where(tabela.guild_id == servidor, tabela.user_id == pessoa))
             await sessao.execute(

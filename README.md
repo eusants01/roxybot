@@ -21,7 +21,7 @@ Os textos personalizados continuam valendo. Para voltar aos textos desta versão
 | Saída | `1567222080393711616` | Mostra o banner e o nome de quem saiu, sem notificações. |
 | Call 24h | `1588289940846940270` | Entra com o microfone e o áudio desativados. |
 | Mural de impulsos | `1588246830645383360` | Mostra o banner e avisa cada novo impulso, também com o banner. |
-| Gerência | `1569747324840841436` | Único canal onde a Roxy conversa livremente com IA. |
+| Gerência | `1569747324840841436` | Canal onde a Roxy conversa no modo completo. |
 | Benefícios Booster | `1588280258669445274` | Recebe o painel de vantagens enviado por `!painel-vantagens`. |
 | Informações de parceria | `1588003687245025382` | Publica benefícios e requisitos oficiais da parceria. |
 | Solicitar parceria | `1588004311349207134` | Recebe o painel V2 e abre tickets privados. |
@@ -125,7 +125,7 @@ Os limites de spam e raid ficam no topo de `moderacao/deteccao.py`; os IDs da eq
 
 ## Conversar com a Roxy
 
-A Roxy responde no canal da gerência quando alguém diz o nome dela, a menciona ou responde uma mensagem dela. Depois de responder, ela continua ouvindo a mesma pessoa por 90 segundos.
+A Roxy responde na gerência, e nos canais liberados com `!canais-roxy`, quando alguém diz o nome dela, a menciona ou responde uma mensagem dela. Depois de responder, ela continua ouvindo a mesma pessoa por 90 segundos.
 
 1. No Railway, abra **Roxy Bot > Variables** e crie `OPENAI_API_KEY`. Nunca coloque a chave no código: este repositório é público.
 2. Opcional: `ROXY_ORCAMENTO_DIA` muda o teto diário de gasto, em dólar. O padrão é 2. Com 75% gastos, ela para de usar o modelo mais caro; com 100%, para de responder até o dia seguinte.
@@ -138,11 +138,24 @@ A Roxy responde no canal da gerência quando alguém diz o nome dela, a menciona
 | Lembrar alguém | “Roxy, lembra o Pedro de abrir a call às 20h” |
 | Trocar o sotaque | Sants ou Queiroz: “Roxy, fala baiano” ou `!sotaque baiano forte`. Também: `surpresa` (um por dia, o padrão) e `neutro` |
 | Ver ou apagar ensinamentos | `!ensinamentos` ou `!ensinamentos apagar número` |
+| Deixar ela contar um ensinamento aos membros | “Roxy, aprende e pode contar pra todo mundo que...” ou `!ensinamentos publicar número`. Para voltar atrás, `ocultar` |
 | Ver estado, gasto e última falha | `!roxy-ia` |
 | Ligar ou desligar a conversa | Sants ou Queiroz: `!roxy-ia ligar` ou `!roxy-ia desligar` |
 | Ver, apagar ou desligar as próprias lembranças | `!memorias`, `!memorias apagar` ou `!memorias desligar` |
-| Liberar outro canal | Ainda não: ela contaria a qualquer pessoa o que foi ensinado na gerência |
-| Mudar o jeito dela | Edite `PERSONALIDADE`, em `ia/personalidade.py` |
+| Liberar ou fechar um canal | Sants ou Queiroz, na gerência: `!canais-roxy liberar #canal` ou `!canais-roxy remover #canal`. Aceita vários de uma vez |
+| Mudar o jeito dela | Edite `JEITO`, em `ia/personalidade.py`. O que muda entre a gerência e os canais abertos fica em `GERENCIA` e `PUBLICO` |
+
+**Nos canais liberados**
+
+| | Gerência | Canais liberados |
+| --- | --- | --- |
+| Jeito | Completo | A mesma zoeira, sem palavrão e com cuidados para um público jovem |
+| Ensinamentos | Todos | Só os marcados com 🌐 em `!ensinamentos` |
+| Lembranças de cada pessoa | Todas | Só as que nasceram em canal liberado |
+| Ferramentas | Todas | Conversa, busca na web, sorteio, enquete, lembrete para si, menção (até 2 pessoas), dados públicos do servidor |
+| Limites | Orçamento do dia | 10 respostas por pessoa a cada 10 minutos, até 60% do orçamento do dia |
+
+Ao ser liberada, ela se apresenta no canal, diz que é uma IA e explica o `!memorias`, que também funciona ali. Ela recusa canais +18, tickets e os canais internos de parceria. Os limites ficam no topo de `cogs/conversa.py`.
 
 Vão para a OpenAI as mensagens dirigidas a ela, os anexos delas, a mensagem respondida, as lembranças de quem fala e os resumos de conversas anteriores. As outras mensagens do canal só vão quando alguém pede para ela ler ou resumir o que rolou. As conversas ficam três dias no banco; depois, restam só os resumos.
 

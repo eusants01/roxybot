@@ -144,6 +144,14 @@ class IAEstado(Base):
     ligada: Mapped[bool] = mapped_column(Boolean, nullable=False)
 
 
+class IAFatoPublico(Base):
+    """Lembranças e ensinamentos que a Roxy também pode usar nos canais liberados."""
+
+    __tablename__ = "ia_fatos_publicos"
+
+    fato_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+
+
 class IAAjuste(Base):
     """Ajustes da conversa por servidor, como o sotaque."""
 

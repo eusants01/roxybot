@@ -24,6 +24,7 @@ FUSO = ZoneInfo("America/Sao_Paulo")
 
 # Teto por resposta, para ninguém usar a Roxy para encher o canal de notificações.
 MAX_MENCOES = 5
+MAX_MENCOES_PUBLICO = 2
 MAX_SORTEADOS = 10
 
 BUSCA_WEB = {
@@ -76,6 +77,7 @@ FERRAMENTAS = [
         "Queiroz podem ensinar.",
         informacao=campo("string", "Texto completo e claro, que faça sentido sozinho."),
         substitui=campo(["integer", "null"], "Número do ensinamento que este corrige, ou null."),
+        publico=campo("boolean", "true só se pediram que valha também para os membros, nos canais abertos."),
     ),
     ferramenta(
         "desaprender",
@@ -171,6 +173,13 @@ FERRAMENTAS = [
     ),
 ]
 
+# Nos canais liberados ela conversa, brinca e organiza, mas não mexe em nada interno.
+PUBLICAS = {
+    "lembrar", "esquecer", "buscar_memorias", "mencionar", "sortear", "criar_lembrete", "criar_enquete", "ver_servidor",
+    "ler_canal",
+}
+FERRAMENTAS_PUBLICAS = [item for item in FERRAMENTAS if item is BUSCA_WEB or item["name"] in PUBLICAS]
+
 
 @dataclass(slots=True)
 class Ferramentas:
@@ -181,6 +190,8 @@ class Ferramentas:
     database: Database
     chefe: bool
     bot: commands.Bot
+    # Canal liberado para os membros.
+    publico: bool = False
     # Quem a resposta pode notificar: só o que a ferramenta mencionar liberou.
     pessoas_liberadas: set[int] = field(default_factory=set)
     cargos_liberados: set[int] = field(default_factory=set)
@@ -206,8 +217,8 @@ class Ferramentas:
             "ler_canal": self._ler_canal,
         }
         acao = acoes.get(nome)
-        if acao is None:
-            return "Essa ferramenta não existe."
+        if acao is None or (self.publico and nome not in PUBLICAS):
+            return "Essa ferramenta não existe aqui."
         try:
             return await acao(dados)
         except (SQLAlchemyError, OSError, discord.HTTPException, KeyError, ValueError, TypeError):
@@ -226,7 +237,7 @@ class Ferramentas:
         if not (await self.memoria.vinculo(self._servidor.id, self._pessoa)).memoria:
             return "Recusado: a pessoa desligou a memória. Ela pode religar com !memorias ligar."
         return await self.memoria.guardar_fato(
-            self._servidor.id, self._pessoa, dados["fato"], self._pessoa, dados.get("substitui")
+            self._servidor.id, self._pessoa, dados["fato"], self._pessoa, dados.get("substitui"), publico=self.publico
         )
 
     async def _esquecer(self, dados: dict) -> str:
@@ -234,7 +245,7 @@ class Ferramentas:
         return "Apagado." if apagou else "Essa pessoa não tem lembrança com esse número."
 
     async def _buscar_memorias(self, dados: dict) -> str:
-        fatos = await self.memoria.fatos(self._servidor.id, self._pessoa)
+        fatos = await self.memoria.fatos(self._servidor.id, self._pessoa, publico=self.publico)
         resumos = await self.memoria.resumos(self.mensagem.channel.id, dados["assunto"], recentes=0, parecidos=6)
         linhas = [f"Lembrança #{id_}: {texto}" for id_, texto in fatos]
         linhas += [f"{datetime.fromtimestamp(quando, FUSO):%d/%m/%Y}: {texto}" for quando, texto in resumos]
@@ -243,9 +254,13 @@ class Ferramentas:
     async def _aprender(self, dados: dict) -> str:
         if not self.chefe:
             return "Recusado: só Sants e Queiroz podem ensinar sobre o servidor."
-        return await self.memoria.guardar_fato(
-            self._servidor.id, None, dados["informacao"], self._pessoa, dados.get("substitui")
+        publico = bool(dados.get("publico"))
+        resultado = await self.memoria.guardar_fato(
+            self._servidor.id, None, dados["informacao"], self._pessoa, dados.get("substitui"), publico=publico
         )
+        if publico and not resultado.startswith("Recusado"):
+            return f"{resultado} Vale também nos canais abertos."
+        return f"{resultado} Fica só na gerência." if resultado.startswith(("Guardado", "Atualizado")) else resultado
 
     async def _desaprender(self, dados: dict) -> str:
         if not self.chefe:
@@ -267,9 +282,10 @@ class Ferramentas:
 
     async def _mencionar(self, dados: dict) -> str:
         linhas = []
+        maximo = MAX_MENCOES_PUBLICO if self.publico else MAX_MENCOES
         for busca in dados["pessoas"]:
-            if len(self.pessoas_liberadas) >= MAX_MENCOES:
-                linhas.append(f"Recusado: no máximo {MAX_MENCOES} pessoas por mensagem.")
+            if len(self.pessoas_liberadas) >= maximo:
+                linhas.append(f"Recusado: no máximo {maximo} pessoas por mensagem.")
                 break
             achado = self._achar_pessoa(busca)
             if isinstance(achado, str):
@@ -286,8 +302,8 @@ class Ferramentas:
         return "\n".join(linhas) or "Faltou dizer quem mencionar."
 
     def _mencionar_cargo(self, busca: str) -> str:
-        if not self.chefe:
-            return "Recusado: só Sants e Queiroz podem me fazer mencionar cargos."
+        if not self.chefe or self.publico:
+            return "Recusado: cargos, só Sants e Queiroz podem pedir, e na gerência."
         cargo = achar_cargo(self._servidor, busca)
         if cargo is None:
             return f"Não achei um cargo único para {busca!r}."
@@ -358,6 +374,8 @@ class Ferramentas:
         alvo = self._achar_pessoa(dados["para"]) if dados.get("para") else self.mensagem.author
         if isinstance(alvo, str):
             return alvo
+        if self.publico and alvo.id != self._pessoa:
+            return "Recusado: neste canal, cada pessoa só cria lembrete para si mesma."
         texto = " ".join(dados["texto"].split())[:200]
         agora = datetime.now(FUSO)
         if dados.get("em_minutos") is not None:
@@ -397,6 +415,8 @@ class Ferramentas:
 
     async def _ver_servidor(self, dados: dict) -> str:
         servidor, assunto = self._servidor, dados["assunto"]
+        if self.publico and assunto == "movimento":
+            return "Recusado: esses números são só da gerência."
         if assunto == "geral":
             bots = sum(membro.bot for membro in servidor.members)
             return (
@@ -427,7 +447,7 @@ class Ferramentas:
             linhas = [
                 f"{canal.name}: " + ", ".join(nome_limpo(membro) for membro in canal.members if not membro.bot)
                 for canal in servidor.voice_channels
-                if any(not membro.bot for membro in canal.members)
+                if any(not membro.bot for membro in canal.members) and canal.permissions_for(self.mensagem.author).view_channel
             ]
             return "\n".join(linhas) or "Ninguém em call agora."
         if assunto == "movimento":
