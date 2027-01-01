@@ -11,6 +11,7 @@ from .cogs.conversa import Conversa
 from .cogs.erros import Erros
 from .cogs.moderacao import Moderacao
 from .cogs.notificarbooster import NotificarBooster
+from .cogs.parcerias import Parcerias
 from .cogs.presenca import Presenca
 from .cogs.protecao import Protecao
 from .cogs.registro import Registro
@@ -64,7 +65,9 @@ class RoxyBot(commands.Bot):
         await self.add_cog(Protecao(self, self.database, moderacao, boasvindas))
         await self.add_cog(Registro(self.database))
         await self.add_cog(Relatorio(self, self.database))
-        await self.add_cog(Conversa(self, self.database, self.openai_key))
+        conversa = Conversa(self, self.database, self.openai_key)
+        await self.add_cog(conversa)
+        await self.add_cog(Parcerias(self, self.database, conversa))
 
     async def on_ready(self) -> None:
         log.info(

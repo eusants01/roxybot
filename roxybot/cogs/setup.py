@@ -138,6 +138,8 @@ class SetupCommands(commands.Cog):
             f"`{p}configurar-registro #canal` — mensagens apagadas, punições e cargos\n\n"
             "**Boosters**\n"
             f"`{p}painel-vantagens` — envia ou atualiza o painel de vantagens\n\n"
+            "**Parcerias**\n"
+            f"`{p}painel-parcerias` — envia ou atualiza o painel no canal de solicitação\n\n"
             "**Conversa** (no canal da gerência)\n"
             "Me chame pelo nome, me mencione ou responda uma mensagem minha.\n"
             f"`{p}roxy-ia [ligar|desligar]` — estado, gasto do dia e chave geral\n"
