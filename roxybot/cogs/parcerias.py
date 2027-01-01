@@ -62,9 +62,8 @@ PAINEL_BLOCOS = (
     " <a:lucidanimed:1588288345748938935> Toque no botão e conte **sua proposta**.\n"
     " <a:lucidanimed:1588288345748938935> Converse com a **Roxy** em um canal só seu.",
 )
-PAINEL_NOTA = "-# A Roxy organiza o pedido; a decisão final é sempre da equipe."
-PAINEL_BOTAO_TEXTO = "Solicitar parceria"
-PAINEL_BOTAO_EMOJI = "🤝"
+PAINEL_BOTAO_TEXTO = "Solicitar"
+PAINEL_BOTAO_EMOJI = "<a:handwave:1588009593319981056>"
 PAINEL_COR = COR_ROXY
 
 # Espera para juntar mensagens seguidas antes de responder.
@@ -97,7 +96,6 @@ def painel(imagem_url: str | None) -> discord.ui.LayoutView:
         cartao.add_item(discord.ui.TextDisplay(bloco))
     cartao.add_item(discord.ui.Separator())
     cartao.add_item(discord.ui.ActionRow(BotaoParceria("abrir", rotulo=PAINEL_BOTAO_TEXTO, icone=PAINEL_BOTAO_EMOJI)))
-    cartao.add_item(discord.ui.TextDisplay(PAINEL_NOTA))
     return discord.ui.LayoutView(timeout=None).add_item(cartao)
 
 
