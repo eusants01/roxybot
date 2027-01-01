@@ -10,7 +10,7 @@ from ..utils.envio import PASTA_BANNERS, enviar_cartao
 
 # Canal padrão. O comando !configurar-boasvindas tem prioridade sobre ele.
 CANAL_ID = 1400513168673079388
-CANAL_REGRAS_ID = 15697435715135160420
+CANAL_REGRAS_ID = 1569743571513516042
 CANAL_BOOSTERS_ID = 1588280258669445274
 
 # Placeholders: {user}, {user_name}, {server}, {member_count}
