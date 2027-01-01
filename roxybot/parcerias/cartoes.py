@@ -9,6 +9,10 @@ from ..moderacao.cartoes import CINZA, VERDE, VERMELHO
 from ..utils.componentes import COR_ROXY
 from .propostas import APROVADA, CAMPOS, ENCERRADA, EQUIPE, ETAPAS, RECUSADA, TRIAGEM, dados_de, faltando
 
+# Os mesmos emojis dos painéis.
+EMOJI_TITULO = "<a:emoji_1432:1588288343521763451>"
+EMOJI_ITEM = "<a:lucidanimed:1588288345748938935>"
+
 Estilo = discord.ButtonStyle
 BOTOES = {
     "abrir": ("Solicitar parceria", "🤝", Estilo.primary),
@@ -48,10 +52,10 @@ def texto_seguro(texto: str, limite: int) -> str:
 
 
 def _cartao(titulo: str, *textos: str, cor: discord.Colour, botoes: tuple = ()) -> discord.ui.LayoutView:
+    """Mesmo desenho dos painéis: título e seções separadas por linhas."""
     cartao = discord.ui.Container(discord.ui.TextDisplay(f"## {titulo}"), accent_color=cor)
-    for posicao, texto in enumerate(filter(None, textos)):
-        if posicao:
-            cartao.add_item(discord.ui.Separator())
+    for texto in filter(None, textos):
+        cartao.add_item(discord.ui.Separator())
         cartao.add_item(discord.ui.TextDisplay(texto))
     if botoes:
         cartao.add_item(discord.ui.Separator())
@@ -63,13 +67,12 @@ def cartao_ticket(parceria: Parceria) -> discord.ui.LayoutView:
     """Abre o ticket. É visto por quem pediu: nada de avaliação interna aqui."""
     dados = dados_de(parceria)
     return _cartao(
-        "🤝 Proposta recebida",
-        f"**Responsável:** <@{parceria.user_id}>\n"
-        f"**Comunidade:** {texto_seguro(dados['comunidade'], 100)}\n"
-        f"**Porte:** {texto_seguro(dados.get('porte') or 'não informado', 60)}\n"
-        f"**Proposta:**\n> {texto_seguro(dados['proposta'], 900)}",
-        "É só conversar por aqui. A Roxy, a IA do clube, tira dúvidas e junta o que falta; quem decide é a equipe.\n"
-        "-# Suas mensagens neste ticket são lidas pela equipe e processadas por IA. Não envie dados pessoais.",
+        f"{EMOJI_TITULO} Proposta __recebida__\n-# É só conversar por aqui: a Roxy tira dúvidas e a equipe decide.",
+        f"<@{parceria.user_id}>\n"
+        f" {EMOJI_ITEM} Comunidade: **{texto_seguro(dados['comunidade'], 100)}**\n"
+        f" {EMOJI_ITEM} Porte: **{texto_seguro(dados.get('porte') or 'não informado', 60)}**",
+        f"**Proposta**\n> {texto_seguro(dados['proposta'], 900)}",
+        "-# A Roxy é uma IA: suas mensagens aqui são processadas por ela e lidas pela equipe. Não envie dados pessoais.",
         cor=COR_ROXY,
         botoes=(BotaoParceria("chamar", parceria.id), BotaoParceria("encerrar", parceria.id)),
     )

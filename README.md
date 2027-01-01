@@ -177,7 +177,7 @@ Permissões na categoria do painel: **Gerenciar canais**, **Gerenciar cargos**, 
 
 O painel e os cartões usam Componentes V2. A imagem precisa estar em `assets/banners/parcerias.png` na raiz do projeto. O comando `!painel-parcerias` atualiza a publicação registrada no banco em vez de criar painéis duplicados.
 
-Para personalizar o painel, edite o bloco `EDIÇÃO DO PAINEL DE PARCERIAS` no topo de `roxybot/cogs/parcerias.py`. Nele ficam `PAINEL_TITULO`, `PAINEL_DESCRICAO`, `PAINEL_INSTRUCOES`, `PAINEL_NOTA`, `PAINEL_BOTAO_TEXTO`, `PAINEL_BOTAO_EMOJI` e `PAINEL_COR`. O nome do banner fica logo acima do bloco, e os canais ficam em `roxybot/equipe.py`.
+Para personalizar o painel, edite o bloco `EDIÇÃO DO PAINEL DE PARCERIAS` no topo de `roxybot/cogs/parcerias.py`. Nele ficam `PAINEL_TITULO`, `PAINEL_SUBTITULO`, `PAINEL_BLOCOS` (cada item vira uma seção), `PAINEL_NOTA`, `PAINEL_BOTAO_TEXTO`, `PAINEL_BOTAO_EMOJI` e `PAINEL_COR`. O nome do banner fica logo acima do bloco, e os canais ficam em `roxybot/equipe.py`.
 
 Sem o banner, o painel é publicado só com o texto e o comando avisa. Nesse caso, confirme que `assets/banners/parcerias.png` foi adicionado ao Git. Um arquivo que existe apenas no computador e aparece como não rastreado não chega ao Railway.
 

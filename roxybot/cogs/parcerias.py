@@ -49,20 +49,20 @@ log = logging.getLogger(__name__)
 BANNER = PASTA_BANNERS / "parcerias.png"
 
 # EDIÇÃO DO PAINEL DE PARCERIAS
-PAINEL_TITULO = "<a:emoji_1432:1588288343521763451> __SOLICITE UMA PARCERIA__"
-PAINEL_DESCRICAO = (
-    "<a:emoji_1432:1588288343521763451> **Toda conexão pode abrir novas possibilidades.**\n"
-    "<a:emoji_1432:1588288343521763451> *Apresente sua comunidade e conte como podemos construir uma parceria boa para os dois lados.*"
+PAINEL_TITULO = "<a:emoji_1432:1588288343521763451> Seja parceiro do __Connect Club__"
+PAINEL_SUBTITULO = "-# Apresente sua comunidade e vamos construir algo bom para os dois lados."
+# Cada bloco vira uma seção, separada por uma linha.
+PAINEL_BLOCOS = (
+    f"<#{CANAL_INFORMACOES_ID}>\n"
+    " <a:lucidanimed:1588288345748938935> **Divulgação mútua** entre as comunidades.\n"
+    " <a:lucidanimed:1588288345748938935> Reconhecimento como **servidor parceiro**.\n"
+    " <a:lucidanimed:1588288345748938935> **Projetos e eventos** em conjunto.",
+    "**Como solicitar**\n"
+    " <a:lucidanimed:1588288345748938935> Leia os **requisitos** no canal acima.\n"
+    " <a:lucidanimed:1588288345748938935> Toque no botão e conte **sua proposta**.\n"
+    " <a:lucidanimed:1588288345748938935> Converse com a **Roxy** em um canal só seu.",
 )
-PAINEL_INSTRUCOES = (
-    f"<a:lucidanimed:1588288345748938935> Confira os benefícios e requisitos em <#{CANAL_INFORMACOES_ID}>.\n"
-    "<a:lucidanimed:1588288345748938935> Toque no botão abaixo e envie os dados da sua comunidade.\n"
-    "<a:lucidanimed:1588288345748938935> Explique sua proposta com clareza."
-)
-PAINEL_NOTA = (
-    "-# A Roxy organiza uma triagem inicial para facilitar o atendimento.\n"
-    "-# A decisão final é sempre da equipe do Connect Club."
-)
+PAINEL_NOTA = "-# A Roxy organiza o pedido; a decisão final é sempre da equipe."
 PAINEL_BOTAO_TEXTO = "Solicitar parceria"
 PAINEL_BOTAO_EMOJI = "🤝"
 PAINEL_COR = COR_ROXY
@@ -86,16 +86,18 @@ SEM_MENCOES = discord.AllowedMentions.none()
 
 
 def painel(imagem_url: str | None) -> discord.ui.LayoutView:
+    """Mesmo desenho do painel de vantagens: banner, título curto e seções separadas."""
     cartao = discord.ui.Container(accent_color=PAINEL_COR)
     if imagem_url:
-        cartao.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(imagem_url)))
-    cartao.add_item(discord.ui.TextDisplay(f"## ╭・˚₊‧꒰ა {PAINEL_TITULO} ໒꒱ ‧₊˚・╮\n\n{PAINEL_DESCRICAO}"))
+        banner = discord.MediaGalleryItem(imagem_url, description="Connect Club — solicite uma parceria")
+        cartao.add_item(discord.ui.MediaGallery(banner))
+    cartao.add_item(discord.ui.TextDisplay(f"## {PAINEL_TITULO}\n{PAINEL_SUBTITULO}"))
+    for bloco in PAINEL_BLOCOS:
+        cartao.add_item(discord.ui.Separator())
+        cartao.add_item(discord.ui.TextDisplay(bloco))
     cartao.add_item(discord.ui.Separator())
-    cartao.add_item(discord.ui.TextDisplay(PAINEL_INSTRUCOES))
-    cartao.add_item(discord.ui.Separator(visible=False))
+    cartao.add_item(discord.ui.ActionRow(BotaoParceria("abrir", rotulo=PAINEL_BOTAO_TEXTO, icone=PAINEL_BOTAO_EMOJI)))
     cartao.add_item(discord.ui.TextDisplay(PAINEL_NOTA))
-    botao = BotaoParceria("abrir", rotulo=PAINEL_BOTAO_TEXTO, icone=PAINEL_BOTAO_EMOJI)
-    cartao.add_item(discord.ui.ActionRow(botao))
     return discord.ui.LayoutView(timeout=None).add_item(cartao)
 
 
