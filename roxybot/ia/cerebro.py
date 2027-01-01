@@ -2,6 +2,7 @@
 
 import json
 import logging
+import re
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
 
@@ -36,6 +37,19 @@ PRECOS = {
 PRECO_BUSCA = 0.01
 # Gravar no cache custa 25% a mais que a entrada comum.
 EXTRA_GRAVACAO = 0.25
+
+# Recusas 429 que esperar não resolve: alguém precisa mexer na conta da OpenAI.
+# https://developers.openai.com/api/docs/guides/error-codes
+CONTA = {
+    "credit_balance_exhausted": "acabou o crédito da conta da OpenAI",
+    "insufficient_quota": "a conta da OpenAI está sem saldo ou no limite de gasto",
+    "billing_not_active": "a cobrança da conta da OpenAI não está ativa",
+    "api_key_spend_limit_exceeded": "a chave da OpenAI chegou ao limite de gasto do mês",
+    "project_spend_limit_exceeded": "o projeto da OpenAI chegou ao limite de gasto do mês",
+    "organization_spend_limit_exceeded": "a organização da OpenAI chegou ao limite de gasto do mês",
+    "organization_usage_limit_exceeded": "a organização chegou ao limite de uso aprovado pela OpenAI",
+}
+ONDE_RESOLVER = "<https://platform.openai.com/settings/organization/billing>"
 
 MAX_RODADAS = 5
 MAX_SAIDA = 1800
@@ -150,6 +164,13 @@ class Cerebro:
                 log.warning("A chave não tem acesso ao modelo %s; tentando outro.", candidato)
                 self.indisponiveis.add(candidato)
                 continue
+            except RateLimitError as erro:
+                log.warning("429 da OpenAI em %s: %s", candidato, _detalhes(erro))
+                # Cada modelo tem o próprio limite de velocidade; falta de crédito vale para todos.
+                if problema_na_conta(erro) or candidato == MODELO_LEVE or MODELO_LEVE in self.indisponiveis:
+                    raise
+                resposta = await self.cliente.responses.create(model=MODELO_LEVE, store=False, **opcoes)
+                candidato = MODELO_LEVE
             except BadRequestError as erro:
                 if "image" not in str(erro).lower() or not _tem_imagem(opcoes["input"]):
                     raise
@@ -166,10 +187,10 @@ class Cerebro:
         codigo = getattr(erro, "code", None) or ""
         if isinstance(erro, AuthenticationError):
             motivo = "a chave da OpenAI é inválida ou foi revogada"
-        elif codigo == "insufficient_quota":
-            motivo = "a conta da OpenAI está sem saldo"
+        elif conta := problema_na_conta(erro):
+            motivo = f"{CONTA[conta]}. Veja em {ONDE_RESOLVER}"
         elif isinstance(erro, RateLimitError):
-            motivo = "a OpenAI pediu para esperar (limite de velocidade)"
+            motivo = f"a OpenAI pediu para esperar ({_detalhes(erro)})"
         elif isinstance(erro, PermissionError):
             motivo = "a chave não tem acesso aos modelos da Roxy"
         elif isinstance(erro, APIConnectionError):
@@ -182,6 +203,25 @@ class Cerebro:
             motivo = f"erro interno ({type(erro).__name__})"
         self.ultimo_erro = motivo
         return motivo
+
+
+def problema_na_conta(erro: Exception) -> str:
+    """O código, se a recusa for de crédito ou limite de gasto. Senão, vazio."""
+    return next((codigo for codigo in (getattr(erro, "code", ""), getattr(erro, "type", "")) if codigo in CONTA), "")
+
+
+def _detalhes(erro: RateLimitError) -> str:
+    """Código e limites da recusa, sem a mensagem da OpenAI, que pode trazer dados da conta."""
+    codigos = dict.fromkeys(re.sub(r"[^\w.-]", "", str(valor))[:60] for valor in (erro.code, erro.type) if valor)
+    partes = [" / ".join(codigos) or "sem código"]
+    for nome, cabecalho in (
+        ("pedidos restantes", "x-ratelimit-remaining-requests"),
+        ("tokens restantes", "x-ratelimit-remaining-tokens"),
+        ("esperar", "retry-after"),
+    ):
+        if valor := erro.response.headers.get(cabecalho):
+            partes.append(f"{nome}: {re.sub(r'[^0-9a-z.]', '', valor)[:20]}")
+    return ", ".join(partes)
 
 
 PENSAR_MELHOR = {

@@ -270,6 +270,7 @@ SEM_CHAVE = (
     "Meu cérebro tá na caixa ainda. 🧠📦 Falta colocar a `OPENAI_API_KEY` nas variáveis do **Roxy Bot** no Railway."
 )
 SEM_MESADA = "Gastei minha mesada de hoje inteirinha pensando. 💸 Volto amanhã, e ninguém me chama de consumista."
+SEM_CREDITO = "Meu cérebro saiu da tomada, e insistir agora não adianta. 🔌 Só os chefes conseguem religar."
 FALHOU = (
     "Deu um nó aqui no meu cérebro. Culpa do Lag, já tá no caderninho. Tenta de novo?",
     "Travei no meio do pensamento, que vergonha. Manda outra vez?",

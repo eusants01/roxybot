@@ -107,7 +107,15 @@ class ConversaTest(ServidorComIATest):
         self.assertNotIn("sk-", texto)
         texto = (await self.falar("Roxy, oi", erro(429, "insufficient_quota"), autor=self.gerente))[0]
         self.assertNotIn("saldo", texto)
+        self.assertIn("insistir agora não adianta", texto)
         self.assertIn("sem saldo", self.cog.cerebro.ultimo_erro)
+        texto = (await self.falar("Roxy, oi", erro(429, "credit_balance_exhausted")))[0]
+        self.assertIn("acabou o crédito", texto)
+        # Limite de velocidade vale por modelo: outro responde no lugar.
+        self.assertEqual(await self.falar("Roxy, oi", erro(429, "rate_limit_exceeded"), "Oi."), ["Oi."])
+        self.assertEqual([pedido["model"] for pedido in self.pedidos], [MODELO, MODELO_LEVE])
+        texto = (await self.falar("Roxy, oi", *[erro(429, "slow_down")] * 2))[0]
+        self.assertIn("pediu para esperar (slow_down", texto)
         # Modelo sem acesso: ela usa outro e guarda para as próximas.
         self.assertEqual(await self.falar("Roxy, oi", erro(404, "model_not_found"), "Oi."), ["Oi."])
         await self.falar("Roxy, oi", "Oi.")

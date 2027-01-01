@@ -21,10 +21,10 @@ from sqlalchemy.exc import SQLAlchemyError
 from ..database import Database
 from ..equipe import CANAL_GERENCIA_ID, CANAL_PARCERIAS_SOLICITACOES_ID, CANAL_PARCERIAS_TEXTOS_ID, CHEFES, exigir_chefe
 from ..ia import conhecimento, sotaques
-from ..ia.cerebro import MODELO, MODELO_FORTE, Cerebro
+from ..ia.cerebro import MODELO, MODELO_FORTE, Cerebro, problema_na_conta
 from ..ia.ferramentas import FERRAMENTAS, FERRAMENTAS_PUBLICAS, FUSO, Ferramentas
 from ..ia.memoria import Gasto, Memoria, Vinculo
-from ..ia.personalidade import FALHOU, PERSONALIDADE, PERSONALIDADE_PUBLICA, SEM_CHAVE, SEM_MESADA, humor_do_dia
+from ..ia.personalidade import FALHOU, PERSONALIDADE, PERSONALIDADE_PUBLICA, SEM_CHAVE, SEM_CREDITO, SEM_MESADA, humor_do_dia
 from ..utils.componentes import responder
 from ..utils.texto import dividir, nome_limpo, texto_da_mensagem
 
@@ -244,7 +244,7 @@ class Conversa(commands.Cog):
             # Só o motivo: o texto original da OpenAI pode trazer parte da chave.
             log.error("A Roxy não conseguiu responder: %s", motivo)
             aviso = f"\n-# Para os chefes: {motivo}." if pessoa.id in CHEFES and not publico else ""
-            await self._enviar(mensagem, random.choice(FALHOU) + aviso)
+            await self._enviar(mensagem, (SEM_CREDITO if problema_na_conta(erro) else random.choice(FALHOU)) + aviso)
             return
         finally:
             await self._registrar(dia, gasto)
