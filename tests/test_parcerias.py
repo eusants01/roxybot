@@ -119,6 +119,22 @@ class ParceriasTest(ServidorComIATest):
         self.assertIn("já tem um atendimento", self.dito(await self.abrir()))
         self.assertEqual(len(self.criados), 1)
 
+    async def test_ticket_leva_o_banner_e_libera_os_emojis(self):
+        await self.abrir("Oi!")
+        cartao = next(envio for envio in self.enviadas if envio[1] == TICKET)
+        self.assertEqual(cartao[3], ["parcerias.png"])
+        self.assertIn("<a:lucidanimed:1588288345748938935>", str(cartao[2]))
+        externos = discord.Permissions(external_emojis=True).value
+        liberados = {o["id"]: int(o["allow"]) & externos for o in self.criados[0]["permission_overwrites"]}
+        self.assertTrue(liberados[self.servidor.me.id])
+        self.assertFalse(liberados[self.visitante.id])
+        # Sem a permissão no cargo, tenta no canal; se o Discord recusar, o ticket abre do mesmo jeito.
+        canal = self.servidor.get_channel(TICKET)
+        self.bot.http.edit_channel_permissions.side_effect = discord.Forbidden(Mock(status=403, reason="x"), "x")
+        with patch.object(discord.TextChannel, "permissions_for", return_value=discord.Permissions.none()):
+            await self.parcerias._liberar_emojis(canal)
+        self.assertTrue(int(self.bot.http.edit_channel_permissions.await_args.args[2]) & externos)
+
     async def test_roxy_ve_a_proposta_a_conversa_e_o_canal_oficial(self):
         self._mensagem(INFORMACOES, "Parceiros divulgam no primeiro sábado do mês.", self.dono)
         await self.abrir("Oi!")

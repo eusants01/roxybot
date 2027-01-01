@@ -173,11 +173,11 @@ Os prazos ficam no topo de `roxybot/cogs/parcerias.py`.
 
 As mensagens do ticket, a proposta e o link vão para a OpenAI, e o cartão de abertura avisa isso à pessoa. Nada entra na memória de conversas da Roxy. Sem chave, com a IA desligada ou com o orçamento do dia gasto, o ticket abre do mesmo jeito e a equipe é chamada.
 
-Permissões na categoria do painel: **Gerenciar canais**, **Gerenciar cargos**, **Ver canais**, **Enviar mensagens**, **Anexar arquivos** e **Ler histórico**.
+Permissões na categoria do painel: **Gerenciar canais**, **Gerenciar cargos**, **Ver canais**, **Enviar mensagens**, **Anexar arquivos**, **Usar emojis externos** e **Ler histórico**. Dê **Usar emojis externos** no cargo da Roxy, e não só no canal do painel; sem ela, o ticket mostra o nome do emoji em vez da imagem.
 
 O painel e os cartões usam Componentes V2. A imagem precisa estar em `assets/banners/parcerias.png` na raiz do projeto. O comando `!painel-parcerias` atualiza a publicação registrada no banco em vez de criar painéis duplicados.
 
-Para personalizar o painel, edite o bloco `EDIÇÃO DO PAINEL DE PARCERIAS` no topo de `roxybot/cogs/parcerias.py`. Nele ficam `PAINEL_TITULO`, `PAINEL_SUBTITULO`, `PAINEL_BLOCOS` (cada item vira uma seção), `PAINEL_NOTA`, `PAINEL_BOTAO_TEXTO`, `PAINEL_BOTAO_EMOJI` e `PAINEL_COR`. O nome do banner fica logo acima do bloco, e os canais ficam em `roxybot/equipe.py`.
+Para personalizar o painel, edite o bloco `EDIÇÃO DO PAINEL DE PARCERIAS` no topo de `roxybot/cogs/parcerias.py`. Nele ficam `PAINEL_TITULO`, `PAINEL_SUBTITULO`, `PAINEL_BLOCOS` (cada item vira uma seção), `PAINEL_BOTAO_TEXTO`, `PAINEL_BOTAO_EMOJI` e `PAINEL_COR`. O nome do banner fica logo acima do bloco, e os canais ficam em `roxybot/equipe.py`.
 
 Sem o banner, o painel é publicado só com o texto e o comando avisa. Nesse caso, confirme que `assets/banners/parcerias.png` foi adicionado ao Git. Um arquivo que existe apenas no computador e aparece como não rastreado não chega ao Railway.
 

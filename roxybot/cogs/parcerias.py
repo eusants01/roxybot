@@ -187,6 +187,8 @@ class Parcerias(commands.Cog):
         minhas = ctx.guild.me.guild_permissions
         if not minhas.manage_channels:
             texto += "\n⚠️ Me falta **Gerenciar canais**: sem ela, não consigo abrir os tickets."
+        if not minhas.external_emojis:
+            texto += "\n⚠️ Me falta **Usar emojis externos** no cargo: sem ela, os emojis podem não aparecer nos tickets."
         if not minhas.manage_roles:
             texto += "\n⚠️ Me falta **Gerenciar cargos**: sem ela, a pessoa continua escrevendo no ticket encerrado."
         await responder(ctx, texto)
@@ -257,7 +259,13 @@ class Parcerias(commands.Cog):
                     reason=f"Proposta de parceria de {membro.id}",
                 )
                 parceria = await self.propostas.abrir(servidor.id, canal.id, membro.id, dados)
-                await canal.send(view=cartao_ticket(parceria), allowed_mentions=discord.AllowedMentions(users=[membro]))
+                await self._liberar_emojis(canal)
+                com_banner = BANNER.is_file() and canal.permissions_for(servidor.me).attach_files
+                await canal.send(
+                    view=cartao_ticket(parceria, f"attachment://{BANNER.name}" if com_banner else None),
+                    files=[discord.File(BANNER)] if com_banner else [],
+                    allowed_mentions=discord.AllowedMentions(users=[membro]),
+                )
             except (discord.HTTPException, SQLAlchemyError) as erro:
                 log.exception("Falha ao abrir o ticket de parceria de %s", membro.id)
                 if canal is not None:
@@ -272,6 +280,18 @@ class Parcerias(commands.Cog):
             self.tickets.add(canal.id)
         await _dizer(interaction, f"Seu atendimento começou: {canal.mention}. A Roxy já está indo para lá.")
         self._em_segundo_plano(self._comecar(servidor, canal, parceria.id))
+
+    async def _liberar_emojis(self, canal: discord.TextChannel) -> None:
+        """Sem "Usar emojis externos" neste canal, o Discord mostra só o nome dos emojis da Roxy."""
+        eu = canal.guild.me
+        if canal.permissions_for(eu).external_emojis:
+            return
+        regras = canal.overwrites_for(eu)
+        regras.update(external_emojis=True)
+        try:
+            await canal.set_permissions(eu, overwrite=regras)
+        except discord.HTTPException:
+            log.warning("Falta **Usar emojis externos** no cargo da Roxy: os emojis não vão aparecer nos tickets.")
 
     async def _desfazer(self, canal: discord.TextChannel) -> None:
         try:
@@ -725,7 +745,7 @@ def _permissoes(
     minhas = servidor.me.guild_permissions
     conversar = ("view_channel", "send_messages", "read_message_history", "attach_files", "embed_links")
     falar = {nome: True for nome in conversar if getattr(minhas, nome)}
-    gestao = {nome: True for nome in ("manage_channels", "manage_messages") if getattr(minhas, nome)}
+    gestao = {nome: True for nome in ("manage_channels", "manage_messages", "external_emojis") if getattr(minhas, nome)}
     permissoes: dict[discord.Role | discord.Member, discord.PermissionOverwrite] = {
         servidor.default_role: discord.PermissionOverwrite(view_channel=False),
         membro: discord.PermissionOverwrite(**falar),

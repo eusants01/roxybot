@@ -51,9 +51,14 @@ def texto_seguro(texto: str, limite: int) -> str:
     return discord.utils.escape_markdown(" ".join(texto.split())[:limite])
 
 
-def _cartao(titulo: str, *textos: str, cor: discord.Colour, botoes: tuple = ()) -> discord.ui.LayoutView:
-    """Mesmo desenho dos painéis: título e seções separadas por linhas."""
-    cartao = discord.ui.Container(discord.ui.TextDisplay(f"## {titulo}"), accent_color=cor)
+def _cartao(
+    titulo: str, *textos: str, cor: discord.Colour, botoes: tuple = (), imagem_url: str | None = None
+) -> discord.ui.LayoutView:
+    """Mesmo desenho dos painéis: banner opcional, título e seções separadas por linhas."""
+    cartao = discord.ui.Container(accent_color=cor)
+    if imagem_url:
+        cartao.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(imagem_url)))
+    cartao.add_item(discord.ui.TextDisplay(f"## {titulo}"))
     for texto in filter(None, textos):
         cartao.add_item(discord.ui.Separator())
         cartao.add_item(discord.ui.TextDisplay(texto))
@@ -63,7 +68,7 @@ def _cartao(titulo: str, *textos: str, cor: discord.Colour, botoes: tuple = ()) 
     return discord.ui.LayoutView(timeout=None).add_item(cartao)
 
 
-def cartao_ticket(parceria: Parceria) -> discord.ui.LayoutView:
+def cartao_ticket(parceria: Parceria, imagem_url: str | None = None) -> discord.ui.LayoutView:
     """Abre o ticket. É visto por quem pediu: nada de avaliação interna aqui."""
     dados = dados_de(parceria)
     return _cartao(
@@ -74,6 +79,7 @@ def cartao_ticket(parceria: Parceria) -> discord.ui.LayoutView:
         f"**Proposta**\n> {texto_seguro(dados['proposta'], 900)}",
         "-# A Roxy é uma IA: suas mensagens aqui são processadas por ela e lidas pela equipe. Não envie dados pessoais.",
         cor=COR_ROXY,
+        imagem_url=imagem_url,
         botoes=(BotaoParceria("chamar", parceria.id), BotaoParceria("encerrar", parceria.id)),
     )
 
