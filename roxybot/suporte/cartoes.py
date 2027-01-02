@@ -82,10 +82,7 @@ PAINEL = Mensagem(
     marcadores=("servidor", "categorias"),
     validar=validar_painel,
     campos={
-        "titulo": Campo("Título e apresentação", m.PAINEL_TITULO, "{servidor} vira o nome do servidor.", obrigatorio=True),
-        "assuntos": Campo("Assuntos", m.PAINEL_ASSUNTOS, "{categorias} vira a lista de assuntos."),
-        "como": Campo("Como funciona", m.PAINEL_COMO),
-        "aviso": Campo("Aviso do rodapé", m.PAINEL_AVISO, maximo=500),
+        "texto": Campo("Texto do painel", m.PAINEL, "{categorias} vira a lista de assuntos do menu.", obrigatorio=True, maximo=3600),
     },
 )
 TICKET = Mensagem(
@@ -271,7 +268,7 @@ def atalhos(cog, numero: int, acoes: tuple, texto: str, *, timeout=120) -> disco
 
 def ajustes(cog) -> discord.ui.LayoutView:
     texto = (
-        "### ✦ Ajustes da Central de Suporte\n"
+        "### Ajustes da Central de Suporte\n"
         "Edite os textos ou escolha até cinco cargos para os próximos tickets.\n"
         "-# Os botões expiram em 10 minutos. Para as outras mensagens da Roxy, use `!editar`."
     )
