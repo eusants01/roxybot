@@ -93,6 +93,71 @@ class StoreclubCouponUse(Base):
     )
 
 
+# Tabelas da loja (ver loja/banco.py). Valores em centavos e horários em segundos Unix.
+class LojaPedido(Base):
+    __tablename__ = "loja_pedidos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    # O cartão do pedido, para atualizar quando alguém assumir.
+    cartao_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    produto: Mapped[str] = mapped_column(Text, nullable=False)
+    detalhes: Mapped[str] = mapped_column(Text, nullable=False)
+    preco: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    cupom: Mapped[str] = mapped_column(String(32), nullable=False)
+    desconto: Mapped[int] = mapped_column(Integer, nullable=False)
+    # O que foi pago de verdade, informado por quem confirmou.
+    valor: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    vendedor_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    teste: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    lembrado: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    nota: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    comentario: Mapped[str | None] = mapped_column(Text, nullable=True)
+    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    encerrado_em: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+
+
+class LojaCupom(Base):
+    __tablename__ = "loja_cupons"
+    __table_args__ = (UniqueConstraint("guild_id", "codigo", name="uq_loja_cupom"),)
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    codigo: Mapped[str] = mapped_column(String(32), nullable=False)
+    desconto: Mapped[int] = mapped_column(Integer, nullable=False)
+    # 0 = sem limite de usos no total. Por pessoa, é sempre uma vez.
+    limite: Mapped[int] = mapped_column(Integer, nullable=False)
+    vence_em: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # Aparece no botão Cupom do painel da loja.
+    publico: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    ativo: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    criado_por: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class LojaProduto(Base):
+    __tablename__ = "loja_produtos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    nome: Mapped[str] = mapped_column(String(80), nullable=False)
+    preco: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    descricao: Mapped[str] = mapped_column(Text, nullable=False)
+    ativo: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class LojaAjuste(Base):
+    """Onde está o painel de gestão, por exemplo."""
+
+    __tablename__ = "loja_ajustes"
+
+    guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    chave: Mapped[str] = mapped_column(String(40), primary_key=True)
+    valor: Mapped[str] = mapped_column(Text, nullable=False)
+
+
 class ModCaso(Base):
     """Pedido ou medida de moderação (ver moderacao/casos.py)."""
 
@@ -112,6 +177,50 @@ class ModCaso(Base):
     decidido_em: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
+class Parceria(Base):
+    """Proposta de parceria e seu ticket (ver parcerias/propostas.py)."""
+
+    __tablename__ = "parcerias"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    channel_id: Mapped[int] = mapped_column(BigInteger, nullable=False, unique=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    dados: Mapped[str] = mapped_column(Text, nullable=False)
+    etapa: Mapped[str] = mapped_column(String(20), nullable=False)
+    aberta: Mapped[bool] = mapped_column(Boolean, nullable=False, index=True)
+    # Conferência do convite e leitura da Roxy. Só a equipe vê.
+    verificacao: Mapped[str] = mapped_column(Text, nullable=False)
+    dossie: Mapped[str] = mapped_column(Text, nullable=False)
+    convite_servidor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    cartao_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    assumida_por: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    decidida_por: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    respostas: Mapped[int] = mapped_column(Integer, nullable=False)
+    avisos: Mapped[int] = mapped_column(Integer, nullable=False)
+    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    ativo_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
+class Divulgacao(Base):
+    """Uma versão do texto de divulgação de um parceiro (ver parcerias/divulgacao.py)."""
+
+    __tablename__ = "parceria_divulgacoes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    parceria_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    texto: Mapped[str] = mapped_column(Text, nullable=False)
+    link: Mapped[str] = mapped_column(Text, nullable=False)
+    # Onde o banner está no ticket.
+    banner_mensagem: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    banner_anexo: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    situacao: Mapped[str] = mapped_column(String(20), nullable=False)
+    # Onde está agora: a prévia da equipe ou, depois de publicada, a mensagem no canal de parceiros.
+    canal_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    mensagem_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 # Tabelas da IA (ver ia/memoria.py). Os horários são segundos desde 1970.
 
 
@@ -122,6 +231,14 @@ class IAEstado(Base):
 
     guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     ligada: Mapped[bool] = mapped_column(Boolean, nullable=False)
+
+
+class IAFatoPublico(Base):
+    """Lembranças e ensinamentos que a Roxy também pode usar nos canais liberados."""
+
+    __tablename__ = "ia_fatos_publicos"
+
+    fato_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
 
 
 class IAAjuste(Base):

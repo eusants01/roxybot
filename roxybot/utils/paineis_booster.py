@@ -18,7 +18,7 @@ BANNER_BOOSTERS = PASTA_BANNERS / "boosters.jpg"
 async def publicar_painel(
     canal: discord.TextChannel | discord.Thread,
     database: Database,
-    criar_layout: Callable[[str], discord.ui.LayoutView],
+    criar_layout: Callable[[str | None], discord.ui.LayoutView],
     *,
     atualizar: bool,
     banner: Path = BANNER_BOOSTERS,
@@ -28,11 +28,11 @@ async def publicar_painel(
     Com `atualizar=True`, edita a mensagem existente ou publica outra se ela foi
     apagada. Com `False`, publica só na primeira vez: se alguém apagar, não volta.
     """
-    if not banner.is_file():
+    # Sem o arquivo, sai só o texto: um painel não pode parar por causa de uma imagem.
+    tem_banner = banner.is_file()
+    if not tem_banner:
         log.error("Banner de painel não encontrado: %s", banner)
-        return False
-
-    url_banner = f"attachment://{banner.name}"
+    url_banner = f"attachment://{banner.name}" if tem_banner else None
     sem_mencoes = discord.AllowedMentions.none()
     try:
         id_salvo = await database.get_panel_message_id(canal.id)
@@ -41,7 +41,7 @@ async def publicar_painel(
                 existente = await canal.fetch_message(id_salvo)
                 if atualizar:
                     await existente.edit(
-                        attachments=[discord.File(banner)],
+                        attachments=[discord.File(banner)] if tem_banner else [],
                         view=criar_layout(url_banner),
                         allowed_mentions=sem_mencoes,
                     )
@@ -53,7 +53,7 @@ async def publicar_painel(
 
         nova = await canal.send(
             view=criar_layout(url_banner),
-            file=discord.File(banner),
+            files=[discord.File(banner)] if tem_banner else [],
             allowed_mentions=sem_mencoes,
         )
     except discord.HTTPException:

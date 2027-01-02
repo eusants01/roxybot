@@ -16,14 +16,12 @@ log = logging.getLogger(__name__)
 CANAL_IMPULSOS_ID = 1588246830645383360
 
 
-def criar_painel_impulsos(imagem_url: str) -> discord.ui.LayoutView:
+def criar_painel_impulsos(imagem_url: str | None) -> discord.ui.LayoutView:
     """Cartão V2 fixo que identifica o mural de impulsos."""
     cartao = discord.ui.Container(accent_color=COR_ROXY)
-    cartao.add_item(
-        discord.ui.MediaGallery(
-            discord.MediaGalleryItem(imagem_url, description="Booster — mural de impulsos")
-        )
-    )
+    if imagem_url:
+        banner = discord.MediaGalleryItem(imagem_url, description="Booster — mural de impulsos")
+        cartao.add_item(discord.ui.MediaGallery(banner))
     cartao.add_item(discord.ui.Separator())
     cartao.add_item(
         discord.ui.TextDisplay(

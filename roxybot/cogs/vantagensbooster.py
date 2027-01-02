@@ -13,14 +13,12 @@ from ..utils.paineis_booster import publicar_painel
 CANAL_BENEFICIOS_ID = 1588280258669445274
 
 
-def criar_painel_vantagens(imagem_url: str) -> discord.ui.LayoutView:
+def criar_painel_vantagens(imagem_url: str | None) -> discord.ui.LayoutView:
     """Monta o painel de vantagens usando apenas Componentes V2."""
     cartao = discord.ui.Container(accent_color=COR_ROXY)
-    cartao.add_item(
-        discord.ui.MediaGallery(
-            discord.MediaGalleryItem(imagem_url, description="Booster — benefícios e vantagens")
-        )
-    )
+    if imagem_url:
+        banner = discord.MediaGalleryItem(imagem_url, description="Booster — benefícios e vantagens")
+        cartao.add_item(discord.ui.MediaGallery(banner))
     cartao.add_item(
         discord.ui.TextDisplay(
             "## <a:emoji_1432:1588288343521763451> Apoie o __Connect Club__\n"
@@ -30,7 +28,7 @@ def criar_painel_vantagens(imagem_url: str) -> discord.ui.LayoutView:
     cartao.add_item(discord.ui.Separator())
     cartao.add_item(
         discord.ui.TextDisplay(
-            "<@&1588236911095316700>\n"
+            "<@&1564125832350408795>\n"
             " <a:lucidanimed:1588288345748938935> Permissão para enviar **arquivos e links**.\n"
             " <a:lucidanimed:1588288345748938935> Uso de **figurinhas externas**.\n"
             " <a:lucidanimed:1588288345748938935> **25% de desconto** na compra de cargos.\n"

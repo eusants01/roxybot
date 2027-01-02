@@ -93,7 +93,9 @@ class Protecao(commands.Cog):
             agora, autor.id, mensagem.channel.id, mensagem.id, mensagem.content,
             [(anexo.filename, anexo.size) for anexo in mensagem.attachments], len(set(mensagem.raw_mentions)),
         )
-        if abuso is None and ajustes.get("convites") == "bloquear" and await self._convite_de_fora(mensagem):
+        # Em ticket de parceria, mandar o convite é justamente o que pedimos.
+        ticket = self.bot.get_cog("Parcerias").e_ticket(mensagem.channel.id)
+        if abuso is None and not ticket and ajustes.get("convites") == "bloquear" and await self._convite_de_fora(mensagem):
             abuso = Abuso("convite", "mandou convite de outro servidor", ((mensagem.channel.id, mensagem.id),))
         if abuso is not None:
             await self._conter(mensagem, abuso, ajustes)

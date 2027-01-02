@@ -2,11 +2,11 @@ import logging
 from datetime import UTC, datetime
 from hashlib import sha256
 
-from sqlalchemy import func, select, update
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
+from sqlalchemy import func, select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
-from .models import Base, GuildSettings, MemberEvent, PanelPublication, StoreclubCouponUse
+from .models import Base, GuildSettings, MemberEvent, PanelPublication
 
 log = logging.getLogger(__name__)
 
@@ -108,82 +108,6 @@ class Database:
             else:
                 panel.message_id = message_id
             await session.commit()
-
-    async def reserve_storeclub_coupon(
-        self, guild_id: int, user_id: int, code: str, *, ticket_channel_id: int
-    ) -> bool:
-        """Reserve a one-use coupon while its purchase ticket is open."""
-        async with self.sessions() as session:
-            reaberto = await session.execute(
-                update(StoreclubCouponUse)
-                .where(
-                    StoreclubCouponUse.guild_id == guild_id,
-                    StoreclubCouponUse.user_id == user_id,
-                    StoreclubCouponUse.coupon_code == code,
-                    StoreclubCouponUse.status == "released",
-                )
-                .values(status="reserved", ticket_channel_id=ticket_channel_id)
-            )
-            if reaberto.rowcount == 1:
-                await session.commit()
-                return True
-
-            uso = await session.scalar(
-                select(StoreclubCouponUse).where(
-                    StoreclubCouponUse.guild_id == guild_id,
-                    StoreclubCouponUse.user_id == user_id,
-                    StoreclubCouponUse.coupon_code == code,
-                )
-            )
-            if uso is not None and uso.status in {"reserved", "redeemed"}:
-                return False
-            if uso is None:
-                uso = StoreclubCouponUse(
-                    guild_id=guild_id,
-                    user_id=user_id,
-                    coupon_code=code,
-                    status="reserved",
-                    ticket_channel_id=ticket_channel_id,
-                )
-                session.add(uso)
-            try:
-                await session.commit()
-            except IntegrityError:
-                await session.rollback()
-                return False
-        return True
-
-    async def confirm_storeclub_coupon(self, guild_id: int, user_id: int, code: str) -> bool:
-        """Consume a reserved coupon after staff confirms the purchase."""
-        async with self.sessions() as session:
-            resultado = await session.execute(
-                update(StoreclubCouponUse)
-                .where(
-                    StoreclubCouponUse.guild_id == guild_id,
-                    StoreclubCouponUse.user_id == user_id,
-                    StoreclubCouponUse.coupon_code == code,
-                    StoreclubCouponUse.status == "reserved",
-                )
-                .values(status="redeemed")
-            )
-            await session.commit()
-            return resultado.rowcount == 1
-
-    async def release_storeclub_coupon(self, guild_id: int, user_id: int, code: str) -> bool:
-        """Release a reserved coupon when its purchase request is cancelled."""
-        async with self.sessions() as session:
-            resultado = await session.execute(
-                update(StoreclubCouponUse)
-                .where(
-                    StoreclubCouponUse.guild_id == guild_id,
-                    StoreclubCouponUse.user_id == user_id,
-                    StoreclubCouponUse.coupon_code == code,
-                    StoreclubCouponUse.status == "reserved",
-                )
-                .values(status="released")
-            )
-            await session.commit()
-            return resultado.rowcount == 1
 
 
 def e_padrao_antigo(texto: str) -> bool:

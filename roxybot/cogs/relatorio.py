@@ -11,7 +11,9 @@ from ..database import Database
 from ..equipe import CANAL_GERENCIA_ID, exigir_gerencia
 from ..ia.ferramentas import FUSO
 from ..ia.memoria import Memoria
+from ..loja.banco import Loja
 from ..moderacao.casos import DIA, MEDIDAS, Casos
+from ..parcerias.propostas import APROVADA, Propostas
 from ..utils.componentes import criar_aviso, responder
 
 log = logging.getLogger(__name__)
@@ -24,6 +26,8 @@ class Relatorio(commands.Cog):
         self.database = database
         self.memoria = Memoria(database)
         self.casos = Casos(database)
+        self.propostas = Propostas(database)
+        self.loja = Loja(database)
 
     async def cog_load(self) -> None:
         self.semanal.start()
@@ -38,6 +42,9 @@ class Relatorio(commands.Cog):
         entradas_antes, saidas_antes = antes[0] - entradas, antes[1] - saidas
         medidas = await self.casos.contar(servidor.id, int(agora - dias * DIA))
         novos = [m for m in servidor.premium_subscribers if m.premium_since.timestamp() >= agora - dias * DIA]
+        parcerias = await self.propostas.contar(servidor.id, int(agora - dias * DIA))
+        # Só as quantidades: os valores ficam com a chefia de vendas, em !vendas.
+        loja = await self.loja.resumo(servidor.id, dias)
         linhas = [
             f"**Membros:** {servidor.member_count}",
             f"**Entraram:** {entradas} • **Saíram:** {saidas} • **Saldo:** {entradas - saidas:+d}",
@@ -48,6 +55,9 @@ class Relatorio(commands.Cog):
             f"**Impulsos:** {servidor.premium_subscription_count} (nível {servidor.premium_tier}), "
             f"{len(novos)} booster(s) novo(s)",
             "**Moderação:** " + (", ".join(f"{MEDIDAS[m].nome.lower()}: {n}" for m, n in medidas.items()) or "nenhuma medida"),
+            f"**Parcerias:** {sum(parcerias.values())} proposta(s), {parcerias.get(APROVADA, 0)} aprovada(s), "
+            f"{len(await self.propostas.abertas(servidor.id))} em aberto",
+            f"**Storeclub:** {loja.vendas} venda(s), {loja.cancelados} cancelado(s), {loja.abertos} em aberto",
             f"**Pedidos esperando decisão:** {len(await self.casos.pendentes(servidor.id))}",
         ]
         return "\n".join(linhas)
