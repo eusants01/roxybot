@@ -88,7 +88,7 @@ class PresencaTest(IsolatedAsyncioTestCase):
         abertas = patch.object(Propostas, "abertas", AsyncMock(return_value=[]))
         abertas.start()
         self.addCleanup(abertas.stop)
-        pedidos = patch.object(Loja, "abertos", AsyncMock(return_value=[]))
+        pedidos = patch.object(Loja, "em_andamento", AsyncMock(return_value=[]))
         pedidos.start()
         self.addCleanup(pedidos.stop)
         canais = patch.object(Memoria, "canais_publicos", AsyncMock(return_value={}))

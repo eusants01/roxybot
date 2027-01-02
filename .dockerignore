@@ -5,3 +5,8 @@ __pycache__
 *.py[cod]
 *.db
 .git
+
+# Certificados do banco nunca vão para o repositório.
+*.p12
+*.pfx
+*.pem

@@ -6,15 +6,16 @@ from unittest import TestCase
 from unittest.mock import AsyncMock, Mock, patch
 
 import discord
-from base import AVALIACOES, CARGO_MOD, CHAT, GERENCIA, LOJA, NOVO, PROMOCOES, VENDAS, ServidorTest
+from banco_falso import LojaBase
+from base import CARGO_MOD, CHAT, LOJA, NOVO, PROMOCOES, VENDAS
 from sqlalchemy import update
 
 from roxybot.cogs import storeclub
-from roxybot.equipe import DONO_ID
-from roxybot.loja.banco import ABERTO, CANCELADO, CONCLUIDO
-from roxybot.loja.cartoes import FormularioCompra, FormularioConfirmar, FormularioCupom, lista_de_produtos
-from roxybot.loja.dinheiro import com_desconto, ler_reais, reais
+from roxybot.loja.banco import ABERTO, CANCELADO
+from roxybot.loja.cartoes import FormularioCompra, FormularioCupom, lista_de_produtos
+from roxybot.loja.dinheiro import com_desconto, de_api, ler_reais, para_api, reais
 from roxybot.loja.equipe import CARGO_CHEFE_VENDAS_ID, CARGO_VENDEDOR_ID
+from roxybot.loja.termos import texto_dos_termos, versao_de
 from roxybot.models import LojaCupom, LojaPedido, LojaProduto
 
 
@@ -26,51 +27,14 @@ class DinheiroTest(TestCase):
         for ruim in ("", "abc", "-5", "1,2,3", "99999999", "1e3", "10%"):
             self.assertIsNone(ler_reais(ruim), ruim)
         self.assertEqual(reais(123450), "R$ 1.234,50")
+        for centavos in (1, 99, 100, 1900, 100_000_00):
+            self.assertEqual(de_api(para_api(centavos)), centavos)
+        for ruim in ("1", "1.0", "1,00", "-1.00", ""):
+            self.assertRaises(ValueError, de_api, ruim)
         self.assertEqual([com_desconto(2000, 5), com_desconto(999, 50), com_desconto(500, 100)], [1900, 499, 0])
 
 
-class LojaTest(ServidorTest):
-    async def asyncSetUp(self):
-        await super().asyncSetUp()
-        self.cog = self.bot.get_cog("Storeclub")
-        self.loja = self.cog.loja
-        # Por padrão, os canais são abertos a todos.
-        self.servidor.default_role._permissions = discord.Permissions(view_channel=True).value
-        self.queiroz = self.membro(DONO_ID, "Queiroz")
-        self.chefe = self.membro(50, "Bel", cargos=(CARGO_CHEFE_VENDAS_ID,))
-        self.vendedor = self.membro(51, "Téo", cargos=(CARGO_VENDEDOR_ID,))
-        self.mod = self.membro(52, "Mod", cargos=(CARGO_MOD,))
-        self.lia = self.membro(77, "Lia")
-        await self.loja.criar_primeiro_cupom(1, "STORECLUB5", 5)
-
-    async def comprar(self, quem=None, escolha="outro", detalhes="Cargo roxo", cupom=""):
-        interacao = self.clique(quem or self.lia)
-        await self.cog.criar_pedido(interacao, escolha=escolha, detalhes=detalhes, cupom=cupom)
-        return self.dito(interacao)
-
-    async def tocar(self, quem, acao, id_=0):
-        interacao = self.clique(quem)
-        await self.cog.apertou(interacao, acao, id_)
-        return interacao
-
-    async def vender(self, id_, valor="20", quem=None):
-        interacao = self.clique(quem or self.vendedor)
-        await self.cog.confirmar(interacao, id_, valor)
-        return self.dito(interacao)
-
-    async def novo_cupom(self, codigo="VERAO10", desconto="10", limite="", dias="", publico=True, quem=None):
-        interacao = self.clique(quem or self.chefe)
-        await self.cog.salvar_cupom(interacao, codigo, desconto, limite, dias, publico)
-        return self.dito(interacao)
-
-    def fechar_canais(self):
-        """Como no servidor de verdade: os membros não veem os canais internos."""
-        for canal in (VENDAS, GERENCIA):
-            negar = discord.PermissionOverwrite(view_channel=False)
-            self.servidor.get_channel(canal)._overwrites = [
-                discord.abc._Overwrites({"id": 1, "type": 0, "allow": "0", "deny": str(negar.pair()[1].value)})
-            ]
-
+class LojaTest(LojaBase):
     async def test_painel_sai_com_e_sem_banner(self):
         envios = await self.usar("!painel-storeclub")
         self.assertEqual((envios[0][1], envios[0][3]), (LOJA, ["storeclub.png"]))
@@ -114,35 +78,32 @@ class LojaTest(ServidorTest):
         self.assertIn("já tem um pedido", await self.comprar())
         self.assertEqual(len(self.criados), 1)
 
-    async def test_venda_completa(self):
-        self.fechar_canais()
-        await self.comprar(cupom="STORECLUB5")
-        self.assertIn("é da equipe", self.dito(await self.tocar(self.lia, "confirmar", 1)))
-        await self.tocar(self.vendedor, "assumir", 1)
-        self.assertIn("já está com", self.dito(await self.tocar(self.chefe, "assumir", 1)))
-        modal = (await self.tocar(self.chefe, "confirmar", 1)).response.send_modal.await_args.args[0]
-        self.assertIsInstance(modal, FormularioConfirmar)
-        self.assertIn("Não entendi", await self.vender(1, "vinte"))
-        self.enviadas.clear()
-        self.assertIn("R$ 19,00", await self.vender(1, "19", self.chefe))
-        pedido = await self.loja.pedido(1)
-        # Quem assumiu fica com a venda, mesmo que outra pessoa confirme.
-        self.assertEqual((pedido.status, pedido.valor, pedido.vendedor_id), (CONCLUIDO, 1900, self.vendedor.id))
-        registro, conversa = self.em(VENDAS)
-        for trecho in ("Venda #1", "R$ 19,00", "`STORECLUB5`", f"<@{self.vendedor.id}>"):
-            self.assertIn(trecho, registro)
-        self.assertIn("pedido-1.txt", conversa)
-        self.assertFalse(self.cog.e_pedido(NOVO))
-        self.assertIn("já foi encerrado", await self.vender(1))
-        self.assertIn("já usou", await self.comprar(cupom="STORECLUB5"))
+    async def test_termos(self):
+        self.assertIn("marque as duas opções", await self.comprar(aceitou=False))
+        self.assertEqual(self.criados, [])
+        texto = self.dito(await self.tocar(self.lia, "termos"))
+        self.assertIn("7 dias", texto)
+        self.assertLess(len(texto), 4300)
+        await self.comprar()
+        self.assertEqual((await self.loja.aceite(1)).versao, versao_de(self.cog.termos))
+        self.assertIn("**Termos:** aceitos", self.em(NOVO)[0])
+        # O texto aceito fica guardado, mesmo que mude depois.
+        self.assertEqual(await self.loja.ajuste(1, f"termos:{versao_de(self.cog.termos)}"), self.cog.termos)
+        longo = texto_dos_termos("Nome Completo de Quem Vende, CPF 000.000.000-00, rua, número, cidade, contato@exemplo.com " * 2)
+        self.assertIn("Quem vende", longo)
+        self.assertLess(len(longo), 3900)
 
-    async def test_conversa_nunca_vai_para_canal_que_o_cliente_ve(self):
+    async def test_conversa_e_salva_antes_de_poder_apagar_o_canal(self):
+        self.fechar_canais()
         await self.comprar()
         self.enviadas.clear()
-        await self.vender(1)
-        self.assertEqual(len(self.em(VENDAS)), 1)
-        self.assertNotIn(".txt", self.em(VENDAS)[0])
-        self.assertIn("pedido-1.txt", self.em(GERENCIA)[0])
+        await self.tocar(self.lia, "cancelar", 1)
+        ordem = [canal for acao, canal, _, _ in self.enviadas if acao == "envia"]
+        self.assertEqual(ordem, [VENDAS, VENDAS, NOVO])
+        # Canal apagado antes da resposta: nada estoura.
+        interacao = self.clique(self.lia)
+        interacao.response.send_message.side_effect = discord.NotFound(Mock(status=404, reason="x"), "x")
+        await self.cog.apertou(interacao, "cancelar", 1)
 
     async def test_cancelar_devolve_o_cupom(self):
         await self.comprar(cupom="STORECLUB5")
@@ -165,7 +126,7 @@ class LojaTest(ServidorTest):
         with envio, patch.object(self.bot.http, "delete_channel", AsyncMock()) as apagar:
             self.assertIn("Não consegui abrir", await self.comprar(cupom="STORECLUB5"))
         apagar.assert_awaited_once()
-        self.assertEqual(await self.loja.abertos(), [])
+        self.assertEqual(await self.loja.em_andamento(), [])
         self.assertEqual(await self.loja.problema_do_cupom(1, self.lia.id, "STORECLUB5"), "")
 
     async def test_so_tres_podem_mexer_nos_cupons(self):
@@ -180,7 +141,7 @@ class LojaTest(ServidorTest):
             # Nem com o formulário já aberto antes de perder o cargo.
             self.assertIn("não pode mais", await self.novo_cupom(quem=quem))
             interacao = self.clique(quem)
-            await self.cog.escolheu(interacao, "tiracupom", "STORECLUB5")
+            await self.gestao.escolheu(interacao, "tiracupom", "STORECLUB5")
             self.assertIn("não pode mais", self.dito(interacao))
             for comando in ("painel-cupons", "vendas", "teste-pedido", "teste-cupom STORECLUB5"):
                 self.assertIn("Isso é só com", str((await self.usar(f"!{comando}", quem, canal=VENDAS))[0][2]))
@@ -206,7 +167,7 @@ class LojaTest(ServidorTest):
         self.assertIn("esgotou", await self.comprar(self.mod, cupom="VERAO10"))
         # Removido: some na hora, e o pedido aberto mantém o combinado.
         interacao = self.clique(self.chefe)
-        await self.cog.escolheu(interacao, "tiracupom", "VERAO10")
+        await self.gestao.escolheu(interacao, "tiracupom", "VERAO10")
         self.assertIn("Removi", self.dito(interacao))
         self.assertEqual((await self.loja.pedido(1)).desconto, 10)
         self.assertEqual(await self.loja.problema_do_cupom(1, 999, "VERAO10"), "esse código não existe")
@@ -243,13 +204,13 @@ class LojaTest(ServidorTest):
     async def test_ultimo_uso_nao_passa_do_limite(self):
         await self.novo_cupom("UNICO", "50", "1")
         await asyncio.gather(self.comprar(self.lia, cupom="UNICO"), self.comprar(self.mod, cupom="UNICO"))
-        self.assertEqual(sorted(p.desconto for p in await self.loja.abertos(1)), [0, 50])
+        self.assertEqual(sorted(p.desconto for p in await self.loja.em_andamento(1)), [0, 50])
 
     async def test_produtos_com_preco(self):
         await self.usar("!painel-storeclub")
         self.enviadas.clear()
         interacao = self.clique(self.chefe)
-        await self.cog.salvar_produto(interacao, "Cargo  VIP", "R$ 20,00", "Cor à escolha")
+        await self.gestao.salvar_produto(interacao, "Cargo  VIP", "R$ 20,00", "Cor à escolha")
         self.assertIn("adicionado", self.dito(interacao))
         self.assertIn("roxy:loja:produtos", self.em(LOJA, "edita")[0])
         modal = (await self.tocar(self.lia, "comprar")).response.send_modal.await_args.args[0]
@@ -257,63 +218,30 @@ class LojaTest(ServidorTest):
         self.assertIn("Cargo VIP", str(modal.to_components()))
         await self.comprar(escolha="1", detalhes="", cupom="STORECLUB5")
         self.assertIn("~~R$ 20,00~~ **R$ 19,00**", self.em(NOVO)[0])
-        modal = (await self.tocar(self.vendedor, "confirmar", 1)).response.send_modal.await_args.args[0]
+        modal = (await self.tocar(self.vendedor, "pix", 1)).response.send_modal.await_args.args[0]
         self.assertEqual(modal.valor.component.default, "19,00")
         # O preço novo não muda um pedido que já está aberto.
-        await self.cog.salvar_produto(self.clique(self.chefe), "cargo vip", "30", "")
+        await self.gestao.salvar_produto(self.clique(self.chefe), "cargo vip", "30", "")
         self.assertEqual([p.preco for p in await self.loja.produtos(1)], [3000])
         self.assertEqual((await self.loja.pedido(1)).preco, 2000)
-        await self.cog.escolheu(self.clique(self.chefe), "tiraproduto", "1")
+        await self.gestao.escolheu(self.clique(self.chefe), "tiraproduto", "1")
         self.assertIn("sair da lista", self.dito(await self._escolher_sumido()))
 
     async def _escolher_sumido(self):
         interacao = self.clique(self.mod)
-        await self.cog.criar_pedido(interacao, escolha="1", detalhes="", cupom="")
+        await self.cog.criar_pedido(interacao, escolha="1", detalhes="", cupom="", aceitou=True)
         return interacao
 
     def test_lista_cheia_cabe_na_mensagem(self):
         produtos = [LojaProduto(nome="n" * 80, preco=100_000, descricao="d" * 60) for _ in range(24)]
         self.assertLess(len(lista_de_produtos(produtos)), 3900)
 
-    async def test_ninguem_atende_a_propria_compra(self):
-        await self.comprar(self.vendedor)
-        for acao in ("assumir", "confirmar"):
-            self.assertIn("própria compra", self.dito(await self.tocar(self.vendedor, acao, 1)))
-
-    async def test_avaliacao_e_publicada_uma_vez(self):
-        await self.comprar()
-        self.assertIn("depois da compra", self.dito(await self.tocar(self.lia, "avaliar", 1)))
-        await self.vender(1)
-        self.assertIn("Só quem comprou", self.dito(await self.tocar(self.vendedor, "avaliar", 1)))
-        self.enviadas.clear()
-        for _ in range(2):
-            await self.cog.avaliar(self.clique(self.lia), 1, 5, "Amei @everyone **muito**")
-        self.assertEqual(len(self.em(AVALIACOES)), 1)
-        self.assertIn("⭐⭐⭐⭐⭐", self.em(AVALIACOES)[0])
-        self.assertEqual(self.enviadas[0][2]["allowed_mentions"], {"parse": []})
-
     async def test_divulga_so_quando_pedem(self):
         self.assertEqual(self.em(PROMOCOES), [])
         interacao = self.clique(self.chefe)
-        await self.cog.escolheu(interacao, "divulgar", "STORECLUB5")
+        await self.gestao.escolheu(interacao, "divulgar", "STORECLUB5")
         self.assertIn("divulgado", self.dito(interacao))
         self.assertIn("`STORECLUB5`", self.em(PROMOCOES)[0])
-
-    async def test_pedido_de_teste_e_real_mas_nao_conta(self):
-        self.fechar_canais()
-        envios = await self.usar("!teste-pedido STORECLUB5", self.chefe, canal=VENDAS)
-        self.assertIn("TESTE", self.em(NOVO)[0])
-        self.assertNotIn(f"<@&{CARGO_VENDEDOR_ID}>", self.em(NOVO)[0])
-        self.assertIn(f"<#{NOVO}>", str(envios[-1][2]))
-        # No teste, a mesma pessoa compra e atende.
-        await self.tocar(self.chefe, "assumir", 1)
-        self.enviadas.clear()
-        await self.vender(1, "19", self.chefe)
-        self.assertIn("TESTE", self.em(VENDAS)[0])
-        await self.cog.avaliar(self.clique(self.chefe), 1, 5, "")
-        self.assertEqual(self.em(AVALIACOES), [])
-        self.assertEqual(await self.loja.problema_do_cupom(1, self.chefe.id, "STORECLUB5"), "")
-        self.assertEqual((await self.loja.resumo(1, 30)).vendas, 0)
 
     async def test_comandos_de_teste(self):
         texto = str((await self.usar("!teste-loja"))[0][2])
@@ -324,21 +252,6 @@ class LojaTest(ServidorTest):
         envios = await self.usar("!teste-venda")
         self.assertEqual([canal for _, canal, _, _ in envios], [VENDAS, CHAT])
         self.assertIn("TESTE", str(envios[0][2]))
-
-    async def test_resumo_das_vendas(self):
-        self.fechar_canais()
-        await self.cog.salvar_produto(self.clique(self.chefe), "VIP", "20", "")
-        await self.comprar(escolha="1", cupom="STORECLUB5")
-        await self.vender(1, "19")
-        await self.cog.avaliar(self.clique(self.lia), 1, 4, "")
-        await self.comprar(self.mod)
-        texto = str((await self.usar("!vendas", self.chefe, canal=VENDAS))[0][2])
-        for trecho in ("**Vendas:** 1", "**Total:** R$ 19,00", "**Descontos dados:** R$ 1,00", "**Abertos agora:** 1", "4,0 de 5", "VIP: 1"):
-            self.assertIn(trecho, texto)
-        self.assertIn("todo mundo veria", str((await self.usar("!vendas", self.chefe))[0][2]))
-        relatorio = str((await self.usar("!relatorio", canal=GERENCIA))[0][2])
-        self.assertIn("1 venda(s)", relatorio)
-        self.assertNotIn("R$", relatorio)
 
     async def test_lembra_a_equipe_uma_vez(self):
         await self.comprar()

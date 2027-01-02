@@ -1,4 +1,4 @@
-"""Storeclub: vitrine, pedidos privados, cupons, registro de vendas e testes."""
+"""Storeclub: vitrine, pedidos privados, Pix automático e entrega."""
 
 import asyncio
 import logging
@@ -10,43 +10,47 @@ import discord
 from discord.ext import commands, tasks
 
 from ..database import Database
-from ..equipe import (
-    CANAL_AVALIACOES_ID,
-    CANAL_GERENCIA_ID,
-    CANAL_LOJA_ID,
-    CANAL_PROMOCOES_ID,
-    CANAL_VENDAS_ID,
-    CATEGORIA_LOJA_ID,
-    CHEFES,
-)
-from ..loja.banco import ABERTO, CANCELADO, CONCLUIDO, DIA, Loja
+from ..equipe import CANAL_AVALIACOES_ID, CANAL_GERENCIA_ID, CANAL_LOJA_ID, CANAL_VENDAS_ID, CATEGORIA_LOJA_ID, CHEFES
+from ..loja.banco import ABERTO, ANDAMENTO, CANCELADO, CONCLUIDO, DEVOLVIDO, PAGO, Loja
+from ..loja.caixa import SUSPEITO as PAGAMENTO_SUSPEITO
+from ..loja.caixa import VIVAS, Achado, Caixa
 from ..loja.cartoes import (
-    MAX_CUPONS,
-    MAX_PRODUTOS,
     OUTRO,
     BotaoLoja,
     FormularioAvaliar,
     FormularioCompra,
-    FormularioConfirmar,
-    FormularioCupom,
-    FormularioEscolher,
-    FormularioProduto,
     FormularioUsarCupom,
+    FormularioValor,
     cartao,
     cartao_avaliacao,
+    cartao_consulta,
     cartao_encerrado,
-    cartao_gestao,
+    cartao_pago,
     cartao_pedido,
+    cartao_pix,
+    cartao_pix_parado,
     cartao_registro,
     lista_de_cupons,
     lista_de_produtos,
-    texto_resumo,
-    texto_seguro,
 )
 from ..loja.dinheiro import com_desconto, ler_reais, reais
-from ..loja.equipe import CARGO_CHEFE_VENDAS_ID, CARGO_VENDEDOR_ID, e_gestor, e_vendedor, vantagem_de
-from ..models import LojaPedido
-from ..utils.componentes import COR_ROXY, criar_aviso, responder
+from ..loja.efi import EfiErro
+from ..loja.equipe import (
+    CARGO_CHEFE_VENDAS_ID,
+    CARGO_VENDEDOR_ID,
+    aberto_a_membros,
+    e_gestor,
+    e_vendedor,
+    exigir_gestor,
+    exigir_painel,
+    percentual_de,
+    vantagem_de,
+)
+from ..loja.qrcode import qrcode
+from ..loja.termos import TITULO as TERMOS_TITULO
+from ..loja.termos import texto_dos_termos, versao_de
+from ..models import LojaPagamento, LojaPedido
+from ..utils.componentes import COR_ROXY, criar_aviso, dizer, responder
 from ..utils.envio import PASTA_BANNERS, buscar_canal
 from ..utils.membros import simplificar
 from ..utils.paineis_booster import publicar_painel
@@ -54,7 +58,7 @@ from ..utils.transcricao import transcrever
 
 log = logging.getLogger(__name__)
 
-# ─── TEXTOS EDITÁVEIS DA STORECLUB ───────────────────────────────────────
+# ─── TEXTOS EDITÁVEIS DA STORECLUB (os termos ficam em loja/termos.py) ───────────────────────────────────────
 BANNER_STORECLUB = PASTA_BANNERS / "storeclub.png"
 
 PAINEL_TITULO = "<a:emoji_1432:1588288343521763451> STORECLUB"
@@ -75,15 +79,26 @@ BOTAO_CUPOM_TEXTO = "Cupom"
 BOTAO_CUPOM_EMOJI = "<:pureza_g:1588743598742966393>"
 FORMULARIO_TITULO = "Pedido de compra"
 
-# Criado só na primeira vez que a loja liga. Depois, quem manda é o !painel-cupons.
-PRIMEIRO_CUPOM = ("STORECLUB5", 5)
-
-# Pedido que ninguém assumiu depois deste tempo: a equipe é chamada mais uma vez.
+# Pedido que ninguém assumiu, ou que foi pago e não entregue, depois deste tempo: a equipe é chamada mais uma vez.
 COBRAR_EQUIPE = 6 * 3600
 # Contra quem abre e cancela pedidos só para incomodar a equipe.
 PEDIDOS_POR_HORA = 3
+# Contra erro de digitação: R$ 1.000,00 por pedido.
+MAXIMO_POR_PEDIDO = 1_000_00
 
-CODIGO = re.compile(r"[A-Z0-9_-]{3,20}")
+# De quanto em quanto tempo perguntar ao banco: rápido no começo, mais calmo depois de 10 minutos.
+INTERVALO, INTERVALO_LONGO, APRESSADO = 5, 15, 600
+CONFERIR_DEVOLUCOES = 6 * 3600
+# Falhas seguidas do banco até avisar a gerência.
+FALHAS_PARA_AVISAR = 12
+
+# Código Pix colado por alguém, e coisas que parecem uma chave.
+CODIGO_PIX = re.compile(r"br\.gov\.bcb\.pix", re.IGNORECASE)
+PARECE_CHAVE = re.compile(
+    r"[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|[\w.+-]+@[\w-]+\.[\w.]+"
+    r"|(?<!\d)\d{3}\.?\d{3}\.?\d{3}-?\d{2}(?!\d)|\(?\d{2}\)?\s?9\d{4}[\s-]?\d{4}(?!\d)",
+    re.IGNORECASE,
+)
 SEM_MENCOES = discord.AllowedMentions.none()
 
 
@@ -105,54 +120,53 @@ def painel_da_loja(imagem_url: str | None, *, com_produtos: bool = False, emojis
     ]
     if com_produtos:
         botoes.append(BotaoLoja("produtos"))
+    botoes.append(BotaoLoja("termos"))
     caixa.add_item(discord.ui.ActionRow(*botoes))
     return discord.ui.LayoutView(timeout=None).add_item(caixa)
 
 
-def exigir_gestor(ctx: commands.Context) -> bool:
-    if ctx.guild is None:
-        raise commands.NoPrivateMessage
-    if not e_gestor(ctx.author):
-        raise commands.CheckFailure(f"Isso é só com o **Sants**, o **Queiroz** ou <@&{CARGO_CHEFE_VENDAS_ID}>.")
-    return True
-
-
-def exigir_painel(ctx: commands.Context) -> bool:
-    if ctx.guild is None:
-        raise commands.NoPrivateMessage
-    if not (e_gestor(ctx.author) or ctx.author.guild_permissions.manage_guild):
-        raise commands.MissingPermissions(["manage_guild"])
-    return True
-
-
 class Storeclub(commands.Cog):
-    """Vitrine pública, pedidos em canais privados e gestão da loja."""
+    """Vitrine pública, pedidos em canais privados e o caminho do dinheiro."""
 
-    def __init__(self, bot: commands.Bot, database: Database) -> None:
+    def __init__(self, bot: commands.Bot, database: Database, caixa: Caixa, responsavel: str = "") -> None:
         self.bot = bot
         self.database = database
+        self.caixa = caixa
         self.loja = Loja(database)
-        # Canais com pedido aberto, para não consultar o banco a cada mensagem do servidor.
+        self.termos = texto_dos_termos(responsavel)
+        # Canais com pedido em andamento, para não consultar o banco a cada mensagem do servidor.
         self.pedidos: set[int] = set()
         # Um pedido ou cupom por vez: impede dois cliques de passarem do limite juntos.
-        self._trava = asyncio.Lock()
+        self.trava = asyncio.Lock()
         self._vitrine = asyncio.Lock()
-        self._gestao = asyncio.Lock()
+        # Uma coisa por vez em cada pedido: gerar, cancelar e receber nunca se cruzam.
+        self._dinheiro: dict[int, asyncio.Lock] = {}
+        self._proxima: dict[int, float] = {}
+        self._falhas = 0
+        self._ver_devolucoes = 0.0
 
     async def cog_load(self) -> None:
         self.bot.add_dynamic_items(BotaoLoja)
-        self.pedidos = {pedido.channel_id for pedido in await self.loja.abertos()}
+        self.pedidos = {pedido.channel_id for pedido in await self.loja.em_andamento()}
         self.rotina.start()
+        if self.caixa.efi is not None:
+            self.conferir_pix.start()
 
     async def cog_unload(self) -> None:
         self.rotina.cancel()
+        self.conferir_pix.cancel()
         self.bot.remove_dynamic_items(BotaoLoja)
+        if self.caixa.efi is not None:
+            await self.caixa.efi.fechar()
 
     def e_pedido(self, canal_id: int) -> bool:
         return canal_id in self.pedidos
 
+    def _so_um(self, pedido_id: int) -> asyncio.Lock:
+        return self._dinheiro.setdefault(pedido_id, asyncio.Lock())
+
     # Vitrine ---------------------------------------------------------------------
-    async def _publicar_vitrine(self, canal: discord.TextChannel | discord.Thread) -> bool:
+    async def publicar_vitrine(self, canal: discord.TextChannel | discord.Thread) -> bool:
         com_produtos = bool(await self.loja.produtos(canal.guild.id))
         async with self._vitrine:
             # O Discord recusa a mensagem inteira se um emoji de botão foi apagado: aí vão os comuns.
@@ -168,76 +182,37 @@ class Storeclub(commands.Cog):
     async def painel_storeclub(self, ctx: commands.Context) -> None:
         """Envia a vitrine ao canal da loja ou atualiza a que já está lá."""
         canal = await buscar_canal(ctx.guild, CANAL_LOJA_ID)
-        if canal is None or not await self._publicar_vitrine(canal):
+        if canal is None or not await self.publicar_vitrine(canal):
             await responder(
                 ctx,
                 f"Não consegui publicar em <#{CANAL_LOJA_ID}>. Preciso de **Ver canal**, **Enviar mensagens**, "
                 "**Anexar arquivos** e **Ver histórico**.",
             )
             return
-        await self._garantir_cupom(ctx.guild)
-        problemas = [texto for bom, texto in self._conferir(ctx.guild) if not bom]
+        await self.bot.get_cog("StoreclubGestao").garantir_cupom(ctx.guild)
+        problemas = [texto for bom, texto in await self.bot.get_cog("StoreclubTestes").conferir(ctx.guild) if not bom]
         await responder(
             ctx, f"Painel da Storeclub publicado em <#{CANAL_LOJA_ID}>." + "".join(f"\n⚠️ {texto}" for texto in problemas)
         )
-
-    async def _garantir_cupom(self, servidor: discord.Guild) -> None:
-        await self.loja.criar_primeiro_cupom(servidor.id, *PRIMEIRO_CUPOM)
-
-    def _conferir(self, servidor: discord.Guild) -> list[tuple[bool, str]]:
-        """Cada item que a loja precisa para funcionar, e se está certo."""
-        eu, itens = servidor.me, []
-        itens.append(
-            (BANNER_STORECLUB.is_file(), "Banner `assets/banners/storeclub.png`: se faltar, rode `git add -A`, commit e push.")
-        )
-        for canal_id, nome in (
-            (CANAL_LOJA_ID, "vitrine"), (CANAL_VENDAS_ID, "registro de vendas"),
-            (CANAL_PROMOCOES_ID, "promoções"), (CANAL_AVALIACOES_ID, "avaliações"),
-        ):
-            canal = servidor.get_channel(canal_id)
-            la = canal.permissions_for(eu) if canal else discord.Permissions.none()
-            certo = la.view_channel and la.send_messages and la.attach_files and la.read_message_history
-            itens.append(
-                (certo, f"<#{canal_id}> ({nome}): **Ver canal**, **Enviar mensagens**, **Anexar arquivos** e **Ver histórico**.")
-            )
-        vendas = servidor.get_channel(CANAL_VENDAS_ID)
-        if vendas is not None:
-            fechado = not vendas.permissions_for(servidor.default_role).view_channel
-            itens.append((fechado, f"<#{CANAL_VENDAS_ID}> fechado para os membros: lá aparecem cliente e valor."))
-        itens.append(
-            (isinstance(servidor.get_channel(CATEGORIA_LOJA_ID), discord.CategoryChannel), "Categoria da loja visível para mim.")
-        )
-        minhas = eu.guild_permissions
-        itens += [
-            (minhas.manage_channels, "**Gerenciar canais**: para abrir os pedidos."),
-            (minhas.manage_roles, "**Gerenciar cargos**: para fechar a escrita em pedidos encerrados."),
-            (minhas.external_emojis, "**Usar emojis externos**: para os emojis dos cartões."),
-        ]
-        for cargo_id in (CARGO_VENDEDOR_ID, CARGO_CHEFE_VENDAS_ID):
-            cargo = servidor.get_role(cargo_id)
-            avisa = cargo is not None and (cargo.mentionable or minhas.mention_everyone)
-            itens.append((avisa, f"<@&{cargo_id}>: existe e eu consigo avisar a equipe (cargo mencionável ou **Mencionar everyone**)."))
-        return itens
 
     # Botões ----------------------------------------------------------------------
     async def apertou(self, interaction: discord.Interaction, acao: str, id_: int) -> None:
         if interaction.guild is None or not isinstance(interaction.user, discord.Member):
             return
-        servidor, pessoa = interaction.guild, interaction.user
+        servidor = interaction.guild
         if acao == "comprar":
             await self._abrir_formulario(interaction)
         elif acao == "cupom":
             cupons = lista_de_cupons(await self.loja.cupons(servidor.id, so_publicos=True))
-            texto = f"{cupons}\n\nInforme o código no pedido. Ele fica reservado durante o atendimento e só é gasto com a compra confirmada."
+            texto = f"{cupons}\n\nInforme o código no pedido. Ele fica reservado durante o atendimento e só é gasto com o pagamento."
             await self._mostrar(interaction, "🎟️ Cupons da Storeclub", texto if cupons else "Nenhum cupom ativo agora. Fique de olho nas promoções!")
         elif acao == "produtos":
             lista = lista_de_produtos(await self.loja.produtos(servidor.id))
             await self._mostrar(interaction, "📦 Produtos", lista or "Ainda não há produtos na lista. Toque em **Comprar** e conte o que procura.")
+        elif acao == "termos":
+            await self._mostrar(interaction, TERMOS_TITULO, self.termos)
         elif acao in ("novocupom", "tiracupom", "divulgar", "novoproduto", "tiraproduto"):
-            if e_gestor(pessoa):
-                await self._gerir(interaction, acao)
-            else:
-                await _dizer(interaction, f"Esse painel é só do **Sants**, do **Queiroz** e de <@&{CARGO_CHEFE_VENDAS_ID}>.")
+            await self.bot.get_cog("StoreclubGestao").apertou(interaction, acao)
         else:
             await self._no_pedido(interaction, acao, id_)
 
@@ -247,38 +222,64 @@ class Storeclub(commands.Cog):
     async def _no_pedido(self, interaction: discord.Interaction, acao: str, id_: int) -> None:
         pedido, pessoa = await self.loja.pedido(id_), interaction.user
         if pedido is None or pedido.guild_id != interaction.guild.id:
-            await _dizer(interaction, "Não encontrei esse pedido.")
+            await dizer(interaction, "Não encontrei esse pedido.")
             return
         cliente, equipe = pedido.user_id == pessoa.id, e_vendedor(pessoa)
-        if not equipe and not (cliente and acao in ("cancelar", "aplicar", "avaliar")):
-            await _dizer(interaction, "Esse botão é da equipe de vendas.")
+        if not equipe and not (cliente and acao in ("cancelar", "aplicar", "avaliar", "copiar", "renovar")):
+            await dizer(interaction, "Esse botão é da equipe de vendas.")
         elif acao == "avaliar":
             if not cliente:
-                await _dizer(interaction, "Só quem comprou pode avaliar.")
+                await dizer(interaction, "Só quem comprou pode avaliar.")
             elif pedido.status != CONCLUIDO or pedido.nota:
-                await _dizer(interaction, "Essa compra já foi avaliada." if pedido.nota else "Dá para avaliar depois da compra confirmada.")
+                await dizer(interaction, "Essa compra já foi avaliada." if pedido.nota else "Dá para avaliar depois da entrega.")
             else:
                 await interaction.response.send_modal(FormularioAvaliar(self, id_))
         elif acao == "apagar":
             await self._apagar(interaction, pedido)
+        elif acao == "entregar":
+            await self._entregar(interaction, pedido)
         elif pedido.status != ABERTO:
-            await _dizer(interaction, "Esse pedido já foi encerrado.")
-        elif acao == "aplicar":
-            await interaction.response.send_modal(FormularioUsarCupom(self, id_))
+            await dizer(interaction, "Esse pedido já foi pago." if pedido.status == PAGO else "Esse pedido já foi encerrado.")
+        else:
+            await self._em_aberto(interaction, acao, pedido, await self.caixa.atual(id_))
+
+    async def _em_aberto(
+        self, interaction: discord.Interaction, acao: str, pedido: LojaPedido, pagamento: LojaPagamento | None
+    ) -> None:
+        pessoa, cliente = interaction.user, pedido.user_id == interaction.user.id
+        if acao == "aplicar":
+            if pagamento is not None:
+                await dizer(interaction, "O Pix já foi gerado com o valor combinado. Peça à equipe para conferir.")
+                return
+            await interaction.response.send_modal(FormularioUsarCupom(self, pedido.id))
+        elif acao == "copiar":
+            if pagamento is None or pagamento.estado not in VIVAS or pagamento.vence_em <= time.time():
+                await dizer(interaction, "Esse Pix não vale mais. Gere ou peça um novo.")
+                return
+            # Só o código, para copiar a mensagem inteira no celular.
+            texto = discord.ui.LayoutView(timeout=None).add_item(discord.ui.TextDisplay(pagamento.codigo))
+            await interaction.response.send_message(view=texto, ephemeral=True, allowed_mentions=SEM_MENCOES)
+        elif acao == "renovar":
+            if pagamento is None or (pagamento.estado in VIVAS and pagamento.vence_em > time.time()):
+                await dizer(interaction, "O Pix atual ainda vale. Ele está aqui no canal.")
+                return
+            await interaction.response.defer(ephemeral=True, thinking=True)
+            await dizer(interaction, await self._cobrar(interaction.guild, pedido.id, pagamento.valor, pagamento.gerado_por))
         elif acao == "cancelar":
             await interaction.response.defer(ephemeral=True, thinking=True)
-            fechou = await self.encerrar(pedido, CANCELADO, f"Cancelado por {pessoa.mention}.")
-            await _dizer(interaction, "Pedido cancelado." if fechou else "Esse pedido já foi encerrado.")
+            await dizer(interaction, await self.cancelar(pedido, f"Cancelado por {pessoa.mention}."))
         elif cliente and not pedido.teste and pessoa.id not in CHEFES:
-            await _dizer(interaction, "Você não pode atender a própria compra.")
+            await dizer(interaction, "Você não pode atender a própria compra.")
         elif acao == "assumir":
             await self._assumir(interaction, pedido)
+        elif motivo := self.caixa.impedimento(teste=pedido.teste):
+            await dizer(interaction, motivo)
         else:
-            await interaction.response.send_modal(FormularioConfirmar(self, pedido))
+            await interaction.response.send_modal(FormularioValor(self, pedido, pagamento))
 
     # Abrir pedido ----------------------------------------------------------------
     async def _impedimento(self, servidor: discord.Guild, pessoa: discord.Member) -> str:
-        for pedido in await self.loja.abertos(servidor.id, pessoa.id):
+        for pedido in await self.loja.em_andamento(servidor.id, pessoa.id):
             if servidor.get_channel(pedido.channel_id) is not None:
                 return f"Você já tem um pedido em andamento: <#{pedido.channel_id}>"
         if not e_vendedor(pessoa) and await self.loja.recentes(servidor.id, pessoa.id, int(time.time()) - 3600) >= PEDIDOS_POR_HORA:
@@ -287,37 +288,45 @@ class Storeclub(commands.Cog):
 
     async def _abrir_formulario(self, interaction: discord.Interaction) -> None:
         if motivo := await self._impedimento(interaction.guild, interaction.user):
-            await _dizer(interaction, motivo)
+            await dizer(interaction, motivo)
             return
         produtos = await self.loja.produtos(interaction.guild.id)
         await interaction.response.send_modal(FormularioCompra(self, FORMULARIO_TITULO, produtos))
 
-    async def criar_pedido(self, interaction: discord.Interaction, *, escolha: str, detalhes: str, cupom: str) -> None:
+    async def criar_pedido(
+        self, interaction: discord.Interaction, *, escolha: str, detalhes: str, cupom: str, aceitou: bool
+    ) -> None:
+        if not aceitou:
+            await dizer(interaction, "Para comprar, leia os **Termos** no painel e marque as duas opções do formulário.")
+            return
         nome, preco = detalhes, None
         if escolha != OUTRO:
             produto = await self.loja.produto(interaction.guild.id, int(escolha))
             if produto is None:
-                await _dizer(interaction, "Esse produto acabou de sair da lista. Escolha outro, por favor.")
+                await dizer(interaction, "Esse produto acabou de sair da lista. Escolha outro, por favor.")
                 return
             nome, preco = produto.nome, produto.preco
         elif len(detalhes) < 3:
-            await _dizer(interaction, "Você escolheu **Outro pedido**: conte no campo **Detalhes** o que quer comprar.")
+            await dizer(interaction, "Você escolheu **Outro pedido**: conte no campo **Detalhes** o que quer comprar.")
             return
         else:
             # Sem produto da lista, o começo do texto é o nome. O resto continua nos detalhes.
             nome, detalhes = detalhes[:120], detalhes if len(detalhes) > 120 else ""
         await interaction.response.defer(ephemeral=True, thinking=True)
-        await _dizer(interaction, await self.abrir(interaction.user, nome, detalhes, preco, cupom))
+        await dizer(interaction, await self.abrir(interaction.user, nome, detalhes, preco, cupom, aceitou_termos=True))
 
     async def abrir(
-        self, cliente: discord.Member, produto: str, detalhes: str, preco: int | None, cupom: str, *, teste: bool = False
+        self, cliente: discord.Member, produto: str, detalhes: str, preco: int | None, cupom: str, *,
+        aceitou_termos: bool = False, teste: bool = False,
     ) -> str:
         """Cria o canal privado, reserva o cupom e chama a equipe. Devolve a resposta para quem pediu."""
         servidor = cliente.guild
-        async with self._trava:
+        async with self.trava:
             if motivo := await self._impedimento(servidor, cliente):
                 return motivo
             pedido = await self.loja.abrir(servidor.id, cliente.id, 0, produto, detalhes, preco, teste=teste)
+            if aceitou_termos:
+                await self.loja.aceitar_termos(servidor.id, pedido.id, versao_de(self.termos), self.termos)
             canal = None
             try:
                 categoria = servidor.get_channel(CATEGORIA_LOJA_ID)
@@ -335,7 +344,7 @@ class Storeclub(commands.Cog):
                 tem_banner = BANNER_STORECLUB.is_file()
                 mensagem = await canal.send(
                     view=cartao_pedido(
-                        pedido, aviso=aviso, vantagem=vantagem_de(cliente), chamar=not teste,
+                        pedido, aviso=aviso, vantagem=vantagem_de(cliente), chamar=not teste, aceite=await self.loja.aceite(pedido.id),
                         imagem_url=f"attachment://{BANNER_STORECLUB.name}" if tem_banner else None,
                     ),
                     files=[discord.File(BANNER_STORECLUB)] if tem_banner else [],
@@ -354,7 +363,7 @@ class Storeclub(commands.Cog):
         return f"Pedido **#{pedido.id}** aberto: {canal.mention}" + (f"\n{aviso}" if aviso else "")
 
     async def _desfazer(self, id_: int, canal: discord.TextChannel | None) -> None:
-        await self.loja.encerrar(await self.loja.pedido(id_), CANCELADO)
+        await self.loja.mudar(await self.loja.pedido(id_), ABERTO, CANCELADO)
         if canal is None:
             return
         self.pedidos.discard(canal.id)
@@ -374,23 +383,24 @@ class Storeclub(commands.Cog):
         if problema or cupom is None or not await self.loja.reservar(pedido.guild_id, pedido.user_id, codigo, canal_id):
             return f"⚠️ Não apliquei **{visivel}**: {problema or 'esse cupom já está em uso'}. O pedido segue sem desconto."
         await self.loja.atualizar(pedido.id, cupom=codigo, desconto=cupom.desconto)
-        return f"🎟️ Cupom `{codigo}` reservado: **{cupom.desconto}% de desconto**. Ele só é gasto com a compra confirmada."
+        return f"🎟️ Cupom `{codigo}` reservado: **{cupom.desconto}% de desconto**. Ele só é gasto com o pagamento."
 
     async def aplicar_cupom(self, interaction: discord.Interaction, id_: int, codigo: str) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
-        async with self._trava:
+        async with self.trava:
             pedido = await self.loja.pedido(id_)
-            if pedido.status != ABERTO or pedido.cupom:
-                await _dizer(interaction, "Esse pedido já tem um cupom." if pedido.cupom else "Esse pedido já foi encerrado.")
+            if pedido.status != ABERTO or pedido.cupom or await self.caixa.atual(id_) is not None:
+                aberto = pedido.status == ABERTO
+                await dizer(interaction, "Esse pedido já tem um cupom ou um Pix gerado." if aberto else "Esse pedido já foi encerrado.")
                 return
             aviso = await self._reservar(pedido, pedido.channel_id, codigo)
         await self._atualizar_cartao(interaction.guild, id_)
-        await _dizer(interaction, aviso or "Escreva o código do cupom.")
+        await dizer(interaction, aviso or "Escreva o código do cupom.")
 
     # Atender ---------------------------------------------------------------------
     async def _assumir(self, interaction: discord.Interaction, pedido: LojaPedido) -> None:
         if pedido.vendedor_id is not None:
-            await _dizer(interaction, f"Esse pedido já está com <@{pedido.vendedor_id}>.")
+            await dizer(interaction, f"Esse pedido já está com <@{pedido.vendedor_id}>.")
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         await self.loja.atualizar(pedido.id, vendedor_id=interaction.user.id)
@@ -401,23 +411,246 @@ class Storeclub(commands.Cog):
                 view=criar_aviso(f"<@{pedido.user_id}>, {interaction.user.mention} vai cuidar do seu pedido."),
                 allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[discord.Object(pedido.user_id)]),
             )
-        await _dizer(interaction, "É com você. Depois de conferir o pagamento, toque em **Confirmar compra**.")
+        await dizer(interaction, "É com você. Com o valor combinado, toque em **Gerar Pix**.")
 
-    async def confirmar(self, interaction: discord.Interaction, id_: int, texto: str) -> None:
-        valor = ler_reais(texto)
-        if valor is None:
-            await _dizer(interaction, "Não entendi esse valor. Escreva como `25` ou `25,90` e confirme de novo.")
+    async def _entregar(self, interaction: discord.Interaction, pedido: LojaPedido) -> None:
+        pessoa = interaction.user
+        if pedido.user_id == pessoa.id and not pedido.teste and pessoa.id not in CHEFES:
+            await dizer(interaction, "Você não pode entregar a própria compra.")
+            return
+        if pedido.status != PAGO:
+            espera = "Só dá para entregar depois que o banco confirmar o pagamento."
+            await dizer(interaction, espera if pedido.status == ABERTO else "Esse pedido já foi encerrado.")
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
-        pedido = await self.loja.pedido(id_)
-        vendedor = pedido.vendedor_id or interaction.user.id
-        fechou = await self.encerrar(
-            pedido, CONCLUIDO, f"Confirmado por {interaction.user.mention}.", valor=valor, vendedor_id=vendedor
-        )
-        await _dizer(interaction, f"Venda de **{reais(valor)}** registrada." if fechou else "Esse pedido já foi encerrado.")
+        fechou = await self._encerrar(pedido, CONCLUIDO, f"Entregue por {pessoa.mention}.")
+        await dizer(interaction, "Entrega registrada." if fechou else "Esse pedido já foi encerrado.")
 
-    async def encerrar(self, pedido: LojaPedido, status: str, quem: str, **valores) -> bool:
-        if not await self.loja.encerrar(pedido, status, **valores):
+    # Pix -------------------------------------------------------------------------
+    async def gerar_pix(self, interaction: discord.Interaction, id_: int, texto: str) -> None:
+        valor, pessoa = ler_reais(texto), interaction.user
+        pedido = await self.loja.pedido(id_)
+        if not e_vendedor(pessoa):
+            await dizer(interaction, "Esse botão é da equipe de vendas.")
+            return
+        if valor is None:
+            await dizer(interaction, "Não entendi esse valor. Escreva como `25` ou `25,90`.")
+            return
+        if valor > MAXIMO_POR_PEDIDO:
+            await dizer(interaction, f"O limite por pedido é **{reais(MAXIMO_POR_PEDIDO)}**. Confira se não sobrou um zero.")
+            return
+        if not e_gestor(pessoa) and valor < (minimo := self._minimo(interaction.guild, pedido)):
+            await dizer(
+                interaction, f"Com o cupom e a vantagem do cliente, o mínimo é **{reais(minimo)}**. Menos que isso, só <@&{CARGO_CHEFE_VENDAS_ID}>."
+            )
+            return
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        if valor == 0:
+            await dizer(interaction, await self._liberar_de_graca(interaction.guild, id_, pessoa))
+            return
+        await dizer(interaction, await self._cobrar(interaction.guild, id_, valor, pessoa.id))
+
+    def _minimo(self, servidor: discord.Guild, pedido: LojaPedido) -> int:
+        """O menor valor que um vendedor pode cobrar sozinho."""
+        if pedido.preco is None:
+            return 1
+        cliente = servidor.get_member(pedido.user_id)
+        return com_desconto(com_desconto(pedido.preco, pedido.desconto), percentual_de(cliente))
+
+    async def _liberar_de_graca(self, servidor: discord.Guild, id_: int, pessoa: discord.Member) -> str:
+        """Cupom de 100% ou brinde. Só a chefia, e fica registrado quem liberou."""
+        if not e_gestor(pessoa):
+            return f"Pedido de graça só com <@&{CARGO_CHEFE_VENDAS_ID}>."
+        async with self._so_um(id_):
+            pedido = await self.loja.pedido(id_)
+            if pedido.status != ABERTO:
+                return "Esse pedido não está mais aberto."
+            if await self._derrubar(pedido):
+                return "O Pix deste pedido acabou de ser pago. Nada foi liberado de graça."
+            if not await self.loja.mudar(pedido, ABERTO, PAGO, valor=0, vendedor_id=pedido.vendedor_id or pessoa.id, lembrado=False):
+                return "Esse pedido não está mais aberto."
+            await self._anunciar_venda(servidor, id_, None, f"🎁 Sem cobrança, liberado por {pessoa.mention}.")
+        return "Pedido liberado sem cobrança."
+
+    async def _cobrar(self, servidor: discord.Guild, id_: int, valor: int, quem: int) -> str:
+        """Cria a cobrança no banco e mostra o QR Code. Devolve a resposta para quem pediu."""
+        async with self._so_um(id_):
+            pedido = await self.loja.pedido(id_)
+            canal = servidor.get_channel(pedido.channel_id)
+            if pedido.status != ABERTO or canal is None:
+                return "Esse pedido não está mais aberto."
+            if motivo := self.caixa.impedimento(teste=pedido.teste):
+                return motivo
+            anterior = await self.caixa.atual(id_)
+            if await self._derrubar(pedido):
+                return "O Pix anterior acabou de ser pago. Não gerei outro."
+            try:
+                pagamento = await self.caixa.cobrar(pedido, valor, quem)
+            except EfiErro as erro:
+                log.error("Não consegui criar o Pix do pedido %s: %s", id_, erro)
+                return "O banco não criou o Pix agora. Espere um minuto e tente de novo. Se continuar, use `!teste-pix`."
+            nome = f"pix-{id_}.png"
+            try:
+                mensagem = await canal.send(
+                    view=cartao_pix(pedido, pagamento, f"attachment://{nome}"),
+                    file=discord.File(qrcode(pagamento.codigo), filename=nome),
+                    allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[discord.Object(pedido.user_id)]),
+                )
+            except discord.HTTPException:
+                log.exception("Não consegui enviar o Pix do pedido %s", id_)
+                await self._derrubar(pedido)
+                return "Não consegui enviar o Pix. Preciso de **Enviar mensagens** e **Anexar arquivos** neste canal."
+            await self.caixa.anotar(pagamento.id, mensagem_id=mensagem.id)
+            await self._parar_pix(canal, pedido, anterior, "Este Pix foi trocado. Use o mais novo, no fim do canal.")
+            if pedido.vendedor_id is None:
+                await self.loja.atualizar(id_, vendedor_id=quem)
+        await self._atualizar_cartao(servidor, id_)
+        return f"Pix de **{reais(valor)}** enviado. Eu aviso aqui no canal quando o dinheiro cair."
+
+    async def _derrubar(self, pedido: LojaPedido) -> bool:
+        """Cancela as cobranças do pedido no banco. True se uma delas já tinha sido paga. Só com a trava do pedido."""
+        if self.caixa.efi is None:
+            return False
+        achou = await self.caixa.derrubar(pedido.id)
+        if achou is None:
+            return False
+        await self._tratar(*achou)
+        return True
+
+    async def _parar_pix(
+        self, canal: discord.TextChannel, pedido: LojaPedido, pagamento: LojaPagamento | None, texto: str, *, renovar: bool = False
+    ) -> None:
+        if pagamento is None or pagamento.mensagem_id is None:
+            return
+        try:
+            await canal.get_partial_message(pagamento.mensagem_id).edit(
+                view=cartao_pix_parado(pedido, texto, renovar=renovar), attachments=[], allowed_mentions=SEM_MENCOES
+            )
+        except discord.HTTPException:
+            log.warning("Não consegui esconder o Pix do pedido %s", pedido.id)
+
+    @tasks.loop(seconds=INTERVALO)
+    async def conferir_pix(self) -> None:
+        """Pergunta ao banco sobre cada Pix que ainda pode ser pago."""
+        try:
+            agora = time.time()
+            vivas = await self.caixa.vivas()
+            self._proxima = {p.id: self._proxima.get(p.id, 0.0) for p in vivas}
+            vez = [p for p in vivas if self._proxima[p.id] <= agora]
+            for pagamento in vez:
+                lento = agora - pagamento.criado_em > APRESSADO
+                self._proxima[pagamento.id] = agora + (INTERVALO_LONGO if lento else INTERVALO) - 1
+            limite = asyncio.Semaphore(5)
+            resultados = await asyncio.gather(*(self._conferir_um(p.id, p.pedido_id, limite) for p in vez))
+            await self._contar_falhas(resultados)
+        except Exception:
+            # Um erro aqui nunca pode parar a conferência.
+            log.exception("Falha ao conferir os Pix")
+
+    async def _conferir_um(self, id_: int, pedido_id: int, limite: asyncio.Semaphore) -> bool:
+        """False se o banco não respondeu."""
+        async with limite, self._so_um(pedido_id):
+            try:
+                pagamento = await self.caixa.buscar(id_)
+                if pagamento.estado in VIVAS:
+                    await self._tratar(pagamento, await self.caixa.conferir(pagamento))
+            except EfiErro as erro:
+                log.warning("O banco não respondeu sobre o pedido %s: %s", pedido_id, erro)
+                return False
+            except Exception:
+                log.exception("Falha ao tratar o Pix do pedido %s", pedido_id)
+            return True
+
+    async def _contar_falhas(self, resultados: list[bool]) -> None:
+        if not resultados:
+            return
+        self._falhas = 0 if any(resultados) else self._falhas + 1
+        if self._falhas == FALHAS_PARA_AVISAR:
+            await self._alertar(
+                "O banco não está respondendo. Os Pix continuam guardados e serão confirmados assim que ele voltar. "
+                "**Não entreguem por comprovante.**"
+            )
+
+    async def _tratar(self, pagamento: LojaPagamento, achado: Achado) -> None:
+        if achado is Achado.NADA:
+            return
+        pedido = await self.loja.pedido(pagamento.pedido_id)
+        servidor = self.bot.get_guild(pedido.guild_id)
+        if servidor is None:
+            return
+        if achado is Achado.PAGOU:
+            await self._pagou(servidor, pedido, pagamento)
+        elif achado is Achado.SUSPEITO:
+            await self._alertar(
+                f"O banco diz que a cobrança do pedido **#{pedido.id}** foi paga, mas o valor, a chave ou o número do Pix não batem. "
+                f"Não confirmei a venda. Confiram no extrato do Efí: `{pagamento.txid}`."
+            )
+        elif pedido.status == ABERTO and (canal := servidor.get_channel(pedido.channel_id)) is not None:
+            await self._parar_pix(canal, pedido, pagamento, "Este Pix venceu e não pode mais ser pago.", renovar=True)
+
+    async def _pagou(self, servidor: discord.Guild, pedido: LojaPedido, pagamento: LojaPagamento) -> None:
+        vendedor = pedido.vendedor_id or pagamento.gerado_por
+        if await self.loja.mudar(pedido, ABERTO, PAGO, valor=pagamento.valor, vendedor_id=vendedor, lembrado=False):
+            await self._anunciar_venda(servidor, pedido.id, pagamento, "✅ **Pago.** O banco confirmou.")
+            return
+        # O dinheiro entrou, mas o pedido não esperava mais por ele: cancelado antes, ou pago duas vezes.
+        await self.caixa.anotar(pagamento.id, estado=PAGAMENTO_SUSPEITO)
+        await self._alertar(
+            f"Caiu um Pix de **{reais(pagamento.valor)}** de <@{pedido.user_id}> no pedido **#{pedido.id}**, que não esperava mais pagamento. "
+            f"Provavelmente precisa devolver, pelo app do Efí.\n-# Cobrança `{pagamento.txid}`"
+        )
+
+    async def _anunciar_venda(self, servidor: discord.Guild, id_: int, pagamento: LojaPagamento | None, texto: str) -> None:
+        pedido = await self.loja.pedido(id_)
+        if pagamento is not None:
+            pagamento = await self.caixa.buscar(pagamento.id)
+        vendas, canal = await buscar_canal(servidor, CANAL_VENDAS_ID), servidor.get_channel(pedido.channel_id)
+        try:
+            if vendas is not None:
+                await vendas.send(view=cartao_registro(pedido, pagamento), allowed_mentions=SEM_MENCOES)
+        except discord.HTTPException:
+            log.exception("Não consegui registrar a venda %s", id_)
+        if canal is None:
+            await self._alertar(f"O pedido **#{id_}** foi pago, mas o canal dele não existe mais. Falem com <@{pedido.user_id}> para entregar.")
+            return
+        await self._parar_pix(canal, pedido, pagamento, texto)
+        await self._atualizar_cartao(servidor, id_)
+        try:
+            await canal.send(
+                view=cartao_pago(pedido),
+                allowed_mentions=discord.AllowedMentions(
+                    everyone=False, roles=[discord.Object(CARGO_VENDEDOR_ID)] if not pedido.teste else False,
+                    users=[discord.Object(pedido.user_id), discord.Object(pedido.vendedor_id or 0)],
+                ),
+            )
+        except discord.HTTPException:
+            log.exception("Não consegui avisar o pagamento do pedido %s", id_)
+
+    async def _alertar(self, texto: str) -> None:
+        """Coisas de dinheiro que só gente resolve: gerência, chamando Sants e Queiroz."""
+        canal = self.bot.get_channel(CANAL_GERENCIA_ID)
+        log.error("Alerta da loja: %s", texto)
+        if canal is None:
+            return
+        try:
+            await canal.send(
+                view=criar_aviso(f"{' '.join(f'<@{id_}>' for id_ in CHEFES)}\n{texto}", titulo="🚨 Pix da Storeclub"),
+                allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[discord.Object(id_) for id_ in CHEFES]),
+            )
+        except discord.HTTPException:
+            log.exception("Não consegui avisar a gerência")
+
+    # Encerrar --------------------------------------------------------------------
+    async def cancelar(self, pedido: LojaPedido, quem: str) -> str:
+        """Cancela o pedido e a cobrança no banco. Se o dinheiro caiu antes, a compra vale."""
+        async with self._so_um(pedido.id):
+            if await self._derrubar(pedido):
+                return "O pagamento caiu antes do cancelamento, então a compra foi confirmada. Para desistir, fale com a equipe."
+            fechou = await self._encerrar(await self.loja.pedido(pedido.id), CANCELADO, quem)
+        return "Pedido cancelado." if fechou else "Esse pedido não está mais aberto."
+
+    async def _encerrar(self, pedido: LojaPedido, status: str, quem: str) -> bool:
+        if not await self.loja.mudar(pedido, PAGO if status == CONCLUIDO else ABERTO, status):
             return False
         self.pedidos.discard(pedido.channel_id)
         pedido = await self.loja.pedido(pedido.id)
@@ -425,17 +658,48 @@ class Storeclub(commands.Cog):
         if servidor is None:
             return True
         canal = servidor.get_channel(pedido.channel_id)
-        if canal is not None:
+        # Antes de mostrar "Apagar canal": se alguém apagasse no meio, a conversa se perderia.
+        if status == CANCELADO:
+            vendas = await buscar_canal(servidor, CANAL_VENDAS_ID)
             try:
-                await canal.send(
-                    view=cartao_encerrado(pedido, quem),
-                    allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[discord.Object(pedido.user_id)]),
-                )
+                if vendas is not None:
+                    await vendas.send(view=cartao_registro(pedido), allowed_mentions=SEM_MENCOES)
             except discord.HTTPException:
-                log.exception("Não consegui avisar o fim do pedido %s", pedido.id)
-            await self._trocar_cartao(canal, pedido, cartao("Atendimento encerrado", "O resumo está no fim do canal."), [])
+                log.exception("Não consegui registrar o cancelamento do pedido %s", pedido.id)
+        if canal is None:
+            return True
+        await self._guardar_conversa(canal, pedido, quem)
+        if status == CANCELADO:
+            await self._parar_pix(canal, pedido, await self.caixa.atual(pedido.id), "Este pedido foi cancelado. **Não pague por ele.**")
+        try:
+            await canal.send(
+                view=cartao_encerrado(pedido, quem),
+                allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[discord.Object(pedido.user_id)]),
+            )
+        except discord.HTTPException:
+            log.exception("Não consegui avisar o fim do pedido %s", pedido.id)
+        await self._trocar_cartao(canal, pedido, cartao("Atendimento encerrado", "O resumo está no fim do canal."), [])
+        # Depois da entrega, a pessoa ainda pode escrever se algo deu errado.
+        if status == CANCELADO:
             await self._fechar_escrita(canal, pedido.user_id)
-        await self._registrar(servidor, canal, pedido)
+        return True
+
+    async def _guardar_conversa(self, canal: discord.TextChannel, pedido: LojaPedido, quem: str) -> bool:
+        """A conversa só vai para onde o cliente não enxerga."""
+        destino = await buscar_canal(canal.guild, CANAL_VENDAS_ID)
+        if destino is None or aberto_a_membros(destino, pedido.user_id):
+            destino = await buscar_canal(canal.guild, CANAL_GERENCIA_ID)
+        if destino is None:
+            return False
+        nome = f"pedido-{pedido.id}.txt"
+        try:
+            await destino.send(
+                view=cartao(f"📄 Conversa do pedido #{pedido.id}", quem, arquivo=nome),
+                file=await transcrever(canal, nome), allowed_mentions=SEM_MENCOES,
+            )
+        except discord.HTTPException:
+            log.exception("Não consegui guardar a conversa do pedido %s", pedido.id)
+            return False
         return True
 
     async def _fechar_escrita(self, canal: discord.TextChannel, pessoa_id: int) -> None:
@@ -449,31 +713,6 @@ class Storeclub(commands.Cog):
         except discord.HTTPException:
             log.warning("Falta **Gerenciar cargos**: o pedido encerrado continua aberto para escrita.")
 
-    async def _registrar(self, servidor: discord.Guild, canal: discord.TextChannel | None, pedido: LojaPedido) -> None:
-        """A venda vai para o canal de registros. A conversa só vai para onde o cliente não enxerga."""
-        destino = await buscar_canal(servidor, CANAL_VENDAS_ID)
-        try:
-            if destino is not None:
-                await destino.send(view=cartao_registro(pedido), allowed_mentions=SEM_MENCOES)
-            if canal is None:
-                return
-            if destino is None or self._aberto_a_membros(destino, pedido.user_id):
-                destino = await buscar_canal(servidor, CANAL_GERENCIA_ID)
-            if destino is not None:
-                nome = f"pedido-{pedido.id}.txt"
-                await destino.send(
-                    view=cartao(f"📄 Conversa do pedido #{pedido.id}", arquivo=nome),
-                    file=await transcrever(canal, nome), allowed_mentions=SEM_MENCOES,
-                )
-        except discord.HTTPException:
-            log.exception("Não consegui registrar o pedido %s em %s", pedido.id, CANAL_VENDAS_ID)
-
-    def _aberto_a_membros(self, canal: discord.TextChannel | discord.Thread, cliente_id: int = 0) -> bool:
-        if canal.permissions_for(canal.guild.default_role).view_channel:
-            return True
-        cliente = canal.guild.get_member(cliente_id)
-        return cliente is not None and not e_vendedor(cliente) and canal.permissions_for(cliente).view_channel
-
     async def _atualizar_cartao(self, servidor: discord.Guild, id_: int) -> None:
         pedido = await self.loja.pedido(id_)
         canal = servidor.get_channel(pedido.channel_id)
@@ -482,8 +721,9 @@ class Storeclub(commands.Cog):
         cliente = servidor.get_member(pedido.user_id)
         tem_banner = BANNER_STORECLUB.is_file()
         view = cartao_pedido(
-            pedido, vantagem=vantagem_de(cliente) if cliente else "",
+            pedido, vantagem=vantagem_de(cliente),
             imagem_url=f"attachment://{BANNER_STORECLUB.name}" if tem_banner else None,
+            pagamento=await self.caixa.atual(id_), aceite=await self.loja.aceite(id_),
         )
         await self._trocar_cartao(canal, pedido, view, [discord.File(BANNER_STORECLUB)] if tem_banner else [])
 
@@ -499,10 +739,15 @@ class Storeclub(commands.Cog):
 
     async def _apagar(self, interaction: discord.Interaction, pedido: LojaPedido) -> None:
         canal = interaction.guild.get_channel(pedido.channel_id)
-        if pedido.status == ABERTO or canal is None:
-            await _dizer(interaction, "Encerre o pedido antes de apagar o canal.")
+        if pedido.status in ANDAMENTO or canal is None:
+            await dizer(interaction, "Encerre o pedido antes de apagar o canal.")
             return
-        await _dizer(interaction, "Apagando o canal.")
+        await interaction.response.defer(ephemeral=True, thinking=True)
+        # Depois da entrega ainda dá para conversar: guarda a versão final.
+        if pedido.status != CANCELADO and not await self._guardar_conversa(canal, pedido, f"Canal apagado por {interaction.user.mention}."):
+            await dizer(interaction, "Não consegui guardar a conversa, então não apaguei. Confira minhas permissões no canal de vendas.")
+            return
+        await dizer(interaction, "Apagando o canal.")
         try:
             await canal.delete(reason=f"Pedido #{pedido.id} apagado por {interaction.user.id}")
         except discord.HTTPException:
@@ -510,7 +755,7 @@ class Storeclub(commands.Cog):
 
     async def avaliar(self, interaction: discord.Interaction, id_: int, nota: int, comentario: str) -> None:
         if not await self.loja.avaliar(id_, nota, comentario):
-            await _dizer(interaction, "Essa compra já foi avaliada.")
+            await dizer(interaction, "Essa compra já foi avaliada.")
             return
         await interaction.response.defer(ephemeral=True, thinking=True)
         pedido = await self.loja.pedido(id_)
@@ -521,305 +766,149 @@ class Storeclub(commands.Cog):
                 await destino.send(view=cartao_avaliacao(pedido, nota, comentario), allowed_mentions=SEM_MENCOES)
         except discord.HTTPException:
             log.exception("Não consegui publicar a avaliação do pedido %s", id_)
-        await _dizer(interaction, "Obrigada pela avaliação! 💜")
+        await dizer(interaction, "Obrigada pela avaliação! 💜")
 
-    # Gestão ----------------------------------------------------------------------
-    @commands.command(name="painel-cupons", aliases=["painel-gestao"])
+    @commands.command(name="pedido")
     @commands.check(exigir_gestor)
-    async def painel_cupons(self, ctx: commands.Context) -> None:
-        """Gestão de cupons e produtos. Fica no canal onde o comando foi usado."""
-        if self._aberto_a_membros(ctx.channel):
-            await responder(
-                ctx, "Aqui todo mundo veria os cupons secretos. Use em um canal que só a equipe vê."
-            )
+    async def pedido(self, ctx: commands.Context, numero: int) -> None:
+        """Situação de um pedido, com o número do Pix para achar no extrato."""
+        if aberto_a_membros(ctx.channel):
+            await responder(ctx, "Aqui todo mundo veria os dados da compra. Use em um canal que só a equipe vê.")
             return
-        await self._garantir_cupom(ctx.guild)
-        async with self._gestao:
-            antigo = await self._painel_de_gestao(ctx.guild)
-            novo = await ctx.send(view=await self._cartao_gestao(ctx.guild), allowed_mentions=SEM_MENCOES)
-            await self.loja.ajustar(ctx.guild.id, "gestao", f"{novo.channel.id}:{novo.id}")
-            if antigo is not None:
-                try:
-                    await antigo.delete()
-                except discord.HTTPException:
-                    log.info("O painel de gestão anterior já não existia.")
+        pedido = await self.loja.pedido(numero) if 0 < numero < 2**31 else None
+        if pedido is None or pedido.guild_id != ctx.guild.id:
+            await responder(ctx, "Não encontrei esse pedido.")
+            return
+        view = cartao_consulta(pedido, await self.caixa.atual(numero), await self.loja.aceite(numero))
+        await ctx.send(view=view, allowed_mentions=SEM_MENCOES)
 
-    async def _cartao_gestao(self, servidor: discord.Guild) -> discord.ui.LayoutView:
-        cupons = [(cupom, await self.loja.usos(cupom)) for cupom in await self.loja.cupons(servidor.id)]
-        return cartao_gestao(cupons, await self.loja.produtos(servidor.id))
-
-    async def _painel_de_gestao(self, servidor: discord.Guild) -> discord.PartialMessage | None:
-        canal_id, _, mensagem_id = (await self.loja.ajuste(servidor.id, "gestao")).partition(":")
-        canal = servidor.get_channel_or_thread(int(canal_id)) if canal_id else None
-        return canal.get_partial_message(int(mensagem_id)) if canal is not None else None
-
-    async def _atualizar_gestao(self, servidor: discord.Guild) -> None:
-        async with self._gestao:
-            painel = await self._painel_de_gestao(servidor)
-            if painel is None:
-                return
+    # Golpes ----------------------------------------------------------------------
+    @commands.Cog.listener()
+    async def on_message(self, mensagem: discord.Message) -> None:
+        """Ninguém cobra por fora: nem um vendedor desonesto, nem uma conta invadida."""
+        if mensagem.author.bot or mensagem.guild is None or mensagem.channel.id not in self.pedidos:
+            return
+        pedido = await self.loja.do_canal(mensagem.channel.id)
+        if pedido is None:
+            return
+        codigo = CODIGO_PIX.search(mensagem.content) is not None
+        # O cliente pode mandar a chave dele, para uma devolução. Da equipe, é cobrança por fora.
+        if not codigo and (mensagem.author.id == pedido.user_id or not PARECE_CHAVE.search(mensagem.content)):
+            return
+        atual = await self.caixa.atual(pedido.id)
+        if codigo and atual is not None and atual.codigo and atual.codigo in mensagem.content:
+            return
+        if codigo:
             try:
-                await painel.edit(view=await self._cartao_gestao(servidor), allowed_mentions=SEM_MENCOES)
+                await mensagem.delete()
             except discord.HTTPException:
-                log.info("O painel de gestão não existe mais. Use !painel-cupons para criar outro.")
-
-    async def _atualizar_vitrine(self, servidor: discord.Guild) -> None:
-        """O botão Produtos só aparece com algo na lista. Não publica a vitrine se ela ainda não existe."""
-        canal = servidor.get_channel(CANAL_LOJA_ID)
-        if canal is not None and await self.database.get_panel_message_id(canal.id) is not None:
-            await self._publicar_vitrine(canal)
-
-    async def _gerir(self, interaction: discord.Interaction, acao: str) -> None:
-        servidor = interaction.guild
-        if acao == "novocupom":
-            await interaction.response.send_modal(FormularioCupom(self))
-            return
-        if acao == "novoproduto":
-            await interaction.response.send_modal(FormularioProduto(self))
-            return
-        if acao == "tiraproduto":
-            opcoes = [discord.SelectOption(label=p.nome, value=str(p.id)) for p in await self.loja.produtos(servidor.id)]
-            aviso = "Sai da lista na hora. Os pedidos abertos continuam."
-        else:
-            opcoes = [
-                discord.SelectOption(label=c.codigo, value=c.codigo, description=f"{c.desconto}% de desconto")
-                for c in await self.loja.cupons(servidor.id)
-            ]
-            aviso = (
-                "Para de valer na hora. Quem já usou em um pedido aberto mantém."
-                if acao == "tiracupom"
-                else "Vou anunciar no canal de promoções, para todos."
+                log.warning("Não consegui apagar um código Pix de fora no pedido %s", pedido.id)
+        await mensagem.channel.send(
+            view=criar_aviso(
+                f"⚠️ <@{pedido.user_id}>, pague **só** pelo Pix que eu gerar, no cartão com QR Code. "
+                "Chave ou código mandado por outra pessoa não é da loja."
+            ),
+            allowed_mentions=discord.AllowedMentions(everyone=False, roles=False, users=[discord.Object(pedido.user_id)]),
+        )
+        if mensagem.author.id != pedido.user_id:
+            await self._alertar(
+                f"{mensagem.author.mention} mandou {'um código' if codigo else 'o que parece uma chave'} Pix em {mensagem.channel.mention}, "
+                f"no pedido **#{pedido.id}**. Pode ser cobrança por fora: confiram."
             )
-        if not opcoes:
-            await _dizer(interaction, "Não há nada na lista.")
-            await self._atualizar_gestao(servidor)
-            return
-        await interaction.response.send_modal(FormularioEscolher(self, acao, aviso, opcoes[:25]))
-
-    async def salvar_cupom(
-        self, interaction: discord.Interaction, codigo: str, desconto: str, limite: str, dias: str, publico: bool
-    ) -> None:
-        if not e_gestor(interaction.user):
-            await _dizer(interaction, "Você não pode mais mexer nos cupons.")
-            return
-        codigo, desconto, limite, dias = codigo.strip().upper(), desconto.strip().rstrip("% "), limite.strip(), dias.strip()
-        if not CODIGO.fullmatch(codigo):
-            await _dizer(interaction, "O código precisa ter de 3 a 20 letras sem acento, números, `-` ou `_`. Exemplo: `VERAO10`.")
-            return
-        if not _inteiro(desconto, 1, 100):
-            await _dizer(interaction, "O desconto precisa ser um número inteiro de **1** a **100**.")
-            return
-        if (limite and not _inteiro(limite, 1, 99_999)) or (dias and not _inteiro(dias, 1, 365)):
-            await _dizer(interaction, "O limite de usos e a validade precisam ser números. A validade vai até **365** dias.")
-            return
-        servidor = interaction.guild
-        atuais = {cupom.codigo for cupom in await self.loja.cupons(servidor.id)}
-        if codigo not in atuais and len(atuais) >= MAX_CUPONS:
-            await _dizer(interaction, f"Já são {MAX_CUPONS} cupons ativos. Remova algum antes.")
-            return
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        vence_em = int(time.time()) + int(dias) * DIA if dias else None
-        novo = await self.loja.salvar_cupom(
-            servidor.id, codigo, int(desconto), int(limite or 0), vence_em, publico, interaction.user.id
-        )
-        feito = "criou" if novo else "atualizou"
-        await self._anotar(servidor, f"🎟️ {interaction.user.mention} {feito} o cupom `{codigo}`, de **{int(desconto)}%**.")
-        await self._atualizar_gestao(servidor)
-        detalhes = [f"limite de {int(limite)} uso(s)" if limite else "sem limite de usos", f"até <t:{vence_em}:d>" if vence_em else "sem vencimento"]
-        if not publico:
-            detalhes.append("secreto")
-        await _dizer(
-            interaction, f"Cupom `{codigo}` {'criado' if novo else 'atualizado'}: **{int(desconto)}%**, {', '.join(detalhes)}."
-        )
-
-    async def salvar_produto(self, interaction: discord.Interaction, nome: str, preco: str, descricao: str) -> None:
-        if not e_gestor(interaction.user):
-            await _dizer(interaction, "Você não pode mais mexer nos produtos.")
-            return
-        nome, valor = " ".join(nome.split()), ler_reais(preco) if preco.strip() else None
-        if preco.strip() and valor is None:
-            await _dizer(interaction, "Não entendi esse preço. Escreva como `25` ou `25,90`.")
-            return
-        servidor = interaction.guild
-        atuais = {produto.nome.casefold() for produto in await self.loja.produtos(servidor.id)}
-        if len(nome) < 2 or (nome.casefold() not in atuais and len(atuais) >= MAX_PRODUTOS):
-            await _dizer(interaction, "Escreva o nome do produto." if len(nome) < 2 else f"Já são {MAX_PRODUTOS} produtos. Remova algum antes.")
-            return
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        novo = await self.loja.salvar_produto(servidor.id, nome, valor, descricao)
-        visivel = texto_seguro(nome, 80)
-        preco_visivel = reais(valor) if valor is not None else "valor a combinar"
-        await self._anotar(servidor, f"📦 {interaction.user.mention} {'adicionou' if novo else 'atualizou'} **{visivel}**: {preco_visivel}.")
-        await self._atualizar_gestao(servidor)
-        await self._atualizar_vitrine(servidor)
-        await _dizer(interaction, f"**{visivel}** {'adicionado' if novo else 'atualizado'}: {preco_visivel}.")
-
-    async def escolheu(self, interaction: discord.Interaction, acao: str, valor: str) -> None:
-        if not e_gestor(interaction.user):
-            await _dizer(interaction, "Você não pode mais mexer na loja.")
-            return
-        await interaction.response.defer(ephemeral=True, thinking=True)
-        servidor = interaction.guild
-        if acao == "divulgar":
-            await _dizer(interaction, await self._divulgar(servidor, valor))
-            return
-        if acao == "tiracupom":
-            async with self._trava:
-                removeu, nome = await self.loja.remover_cupom(servidor.id, valor), f"o cupom `{valor}`"
-        else:
-            produto = await self.loja.produto(servidor.id, int(valor))
-            removeu = produto is not None and await self.loja.remover_produto(servidor.id, produto.id)
-            nome = f"**{texto_seguro(produto.nome, 80)}**" if produto else ""
-        if removeu:
-            await self._anotar(servidor, f"🗑️ {interaction.user.mention} removeu {nome}.")
-        await self._atualizar_gestao(servidor)
-        if acao == "tiraproduto":
-            await self._atualizar_vitrine(servidor)
-        await _dizer(interaction, f"Removi {nome}." if removeu else "Isso já tinha sido removido.")
-
-    async def _divulgar(self, servidor: discord.Guild, codigo: str) -> str:
-        cupom, destino = await self.loja.cupom(servidor.id, codigo), await buscar_canal(servidor, CANAL_PROMOCOES_ID)
-        if cupom is None or destino is None:
-            return "Esse cupom não existe mais." if cupom is None else f"Não consegui abrir <#{CANAL_PROMOCOES_ID}>."
-        if cupom.vence_em and cupom.vence_em <= time.time():
-            return "Esse cupom já venceu. Adicione de novo com uma validade nova antes de divulgar."
-        regras = ["Uma vez por pessoa"]
-        if cupom.limite:
-            regras.append(f"só {cupom.limite} uso(s) no total")
-        if cupom.vence_em:
-            regras.append(f"até <t:{cupom.vence_em}:f>")
-        try:
-            await destino.send(
-                view=cartao(
-                    f"🎟️ {cupom.desconto}% de desconto na Storeclub",
-                    f"Use o código **`{cupom.codigo}`** ao comprar em <#{CANAL_LOJA_ID}>.", f"-# {', '.join(regras)}.",
-                ),
-                allowed_mentions=SEM_MENCOES,
-            )
-        except discord.HTTPException:
-            return f"Não consegui escrever em <#{CANAL_PROMOCOES_ID}>. Preciso de **Ver canal** e **Enviar mensagens**."
-        return f"Cupom `{codigo}` divulgado em <#{CANAL_PROMOCOES_ID}>."
-
-    async def _anotar(self, servidor: discord.Guild, texto: str) -> None:
-        """Quem mexeu no quê. Não sai em canal aberto, para não revelar um cupom secreto."""
-        canal = await buscar_canal(servidor, CANAL_VENDAS_ID)
-        if canal is None or self._aberto_a_membros(canal):
-            return
-        try:
-            await canal.send(view=criar_aviso(texto), allowed_mentions=SEM_MENCOES)
-        except discord.HTTPException:
-            log.warning("Não consegui anotar a mudança em %s", CANAL_VENDAS_ID)
-
-    @commands.command(name="vendas")
-    @commands.check(exigir_gestor)
-    async def vendas(self, ctx: commands.Context, dias: commands.Range[int, 1, 365] = 30) -> None:
-        """Vendas, valores, vendedores e cupons do período. Testes não contam."""
-        if self._aberto_a_membros(ctx.channel):
-            await responder(ctx, "Aqui todo mundo veria os valores. Use em um canal que só a equipe vê.")
-            return
-        blocos = texto_resumo(await self.loja.resumo(ctx.guild.id, dias))
-        await ctx.send(view=cartao(f"💰 Vendas dos últimos {dias} dias", *blocos), allowed_mentions=SEM_MENCOES)
-
-    # Testes ----------------------------------------------------------------------
-    @commands.command(name="teste-loja")
-    @commands.check(exigir_gestor)
-    async def teste_loja(self, ctx: commands.Context) -> None:
-        """Confere canais, permissões, cargos e banner, sem publicar nada."""
-        itens = self._conferir(ctx.guild)
-        faltam = sum(not certo for certo, _ in itens)
-        linhas = [f"{'✅' if certo else '❌'} {texto}" for certo, texto in itens]
-        await responder(ctx, "\n".join(linhas), titulo=f"🧪 {faltam} ponto(s) para acertar" if faltam else "🧪 Tudo certo com a loja")
-
-    @commands.command(name="teste-cupom")
-    @commands.check(exigir_gestor)
-    async def teste_cupom(self, ctx: commands.Context, codigo: str) -> None:
-        """Diz se o cupom funcionaria para você, sem gastar."""
-        codigo = codigo.strip().upper()[:32]
-        cupom = await self.loja.cupom(ctx.guild.id, codigo)
-        visivel = discord.utils.escape_markdown(codigo)
-        if problema := await self.loja.problema_do_cupom(ctx.guild.id, ctx.author.id, codigo):
-            await responder(ctx, f"❌ **{visivel}** não funcionaria para você: {problema}.")
-            return
-        await responder(
-            ctx,
-            f"✅ **{visivel}** funciona: **{cupom.desconto}%** de desconto.\n"
-            f"Uma compra de {reais(100_00)} sairia por **{reais(com_desconto(100_00, cupom.desconto))}**.",
-        )
-
-    @commands.command(name="teste-venda")
-    @commands.check(exigir_gestor)
-    @commands.cooldown(1, 15.0, commands.BucketType.guild)
-    async def teste_venda(self, ctx: commands.Context) -> None:
-        """Manda um registro de exemplo ao canal de vendas. Não entra na soma."""
-        agora = int(time.time())
-        exemplo = LojaPedido(
-            id=0, guild_id=ctx.guild.id, user_id=ctx.author.id, channel_id=0, produto="Cargo personalizado", detalhes="",
-            preco=20_00, cupom="", desconto=0, valor=20_00, vendedor_id=ctx.author.id, status=CONCLUIDO, teste=True,
-            criado_em=agora, encerrado_em=agora,
-        )
-        destino = await buscar_canal(ctx.guild, CANAL_VENDAS_ID)
-        try:
-            if destino is None:
-                raise commands.ChannelNotFound(str(CANAL_VENDAS_ID))
-            await destino.send(view=cartao_registro(exemplo), allowed_mentions=SEM_MENCOES)
-        except (discord.HTTPException, commands.ChannelNotFound):
-            await responder(ctx, f"❌ Não consegui escrever em <#{CANAL_VENDAS_ID}>. Preciso de **Ver canal** e **Enviar mensagens**.")
-            return
-        await responder(ctx, f"✅ Registro de teste enviado em <#{CANAL_VENDAS_ID}>.")
-
-    @commands.command(name="teste-pedido")
-    @commands.check(exigir_gestor)
-    @commands.cooldown(1, 15.0, commands.BucketType.guild)
-    async def teste_pedido(self, ctx: commands.Context, cupom: str = "") -> None:
-        """Abre um pedido de verdade em seu nome. Não chama a equipe, não soma nas vendas e devolve o cupom."""
-        resposta = await self.abrir(ctx.author, "Cargo personalizado", "Pedido de teste.", 20_00, cupom, teste=True)
-        await responder(
-            ctx,
-            f"{resposta}\n-# Lá, toque em Assumir, Confirmar compra e Avaliar para ver o caminho todo. A equipe não é chamada, "
-            "a venda não soma e o cupom volta a ficar livre no fim.",
-        )
 
     # Acompanhamento --------------------------------------------------------------
     @tasks.loop(minutes=15)
     async def rotina(self) -> None:
-        for pedido in await self.loja.abertos():
-            try:
-                await self._acompanhar(pedido)
-            except Exception:
-                log.exception("Falha ao acompanhar o pedido %s", pedido.id)
+        try:
+            for pagamento in await self.caixa.esquecidas():
+                async with self._so_um(pagamento.pedido_id):
+                    await self._tratar(pagamento, Achado.PAGOU)
+            for pedido in await self.loja.em_andamento():
+                try:
+                    await self._acompanhar(pedido)
+                except Exception:
+                    log.exception("Falha ao acompanhar o pedido %s", pedido.id)
+            if self.caixa.efi is not None and time.monotonic() >= self._ver_devolucoes:
+                self._ver_devolucoes = time.monotonic() + CONFERIR_DEVOLUCOES
+                await self._procurar_devolucoes()
+        except Exception:
+            log.exception("Falha na rotina da loja")
 
     @rotina.before_loop
+    @conferir_pix.before_loop
     async def _aguardar(self) -> None:
         await self.bot.wait_until_ready()
 
     async def _acompanhar(self, pedido: LojaPedido) -> None:
-        servidor, idade = self.bot.get_guild(pedido.guild_id), time.time() - pedido.criado_em
-        if servidor is None or servidor.unavailable or idade < 300:
+        servidor, agora = self.bot.get_guild(pedido.guild_id), time.time()
+        if servidor is None or servidor.unavailable or agora - pedido.criado_em < 300:
             return
         canal = servidor.get_channel(pedido.channel_id)
         if canal is None:
-            await self.encerrar(pedido, CANCELADO, "")
-        elif idade >= COBRAR_EQUIPE and pedido.vendedor_id is None and not pedido.lembrado and not pedido.teste:
-            await self.loja.atualizar(pedido.id, lembrado=True)
-            cargos = [discord.Object(CARGO_VENDEDOR_ID), discord.Object(CARGO_CHEFE_VENDAS_ID)]
-            await canal.send(
-                view=criar_aviso(f"<@&{CARGO_VENDEDOR_ID}> <@&{CARGO_CHEFE_VENDAS_ID}>, este pedido ainda espera alguém assumir."),
-                allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=cargos),
+            await self._canal_sumiu(pedido)
+            return
+        parado = agora - (pedido.encerrado_em if pedido.status == PAGO else pedido.criado_em)
+        esperando = pedido.status == PAGO or pedido.vendedor_id is None
+        if parado < COBRAR_EQUIPE or not esperando or pedido.lembrado or pedido.teste:
+            return
+        await self.loja.atualizar(pedido.id, lembrado=True)
+        cargos = [discord.Object(CARGO_VENDEDOR_ID), discord.Object(CARGO_CHEFE_VENDAS_ID)]
+        falta = "este pedido já foi **pago** e ainda não foi entregue" if pedido.status == PAGO else "este pedido ainda espera alguém assumir"
+        await canal.send(
+            view=criar_aviso(f"<@&{CARGO_VENDEDOR_ID}> <@&{CARGO_CHEFE_VENDAS_ID}>, {falta}."),
+            allowed_mentions=discord.AllowedMentions(everyone=False, users=False, roles=cargos),
+        )
+
+    async def _canal_sumiu(self, pedido: LojaPedido) -> None:
+        if pedido.status == ABERTO:
+            await self.cancelar(pedido, "O canal foi apagado.")
+        elif await self._encerrar(pedido, CONCLUIDO, "O canal foi apagado."):
+            await self._alertar(
+                f"O canal do pedido **#{pedido.id}** foi apagado depois do pagamento e antes da entrega. "
+                f"Confiram com <@{pedido.user_id}> se ele recebeu."
             )
+
+    async def _procurar_devolucoes(self) -> None:
+        """A devolução é feita no app do Efí. Aqui ela só sai da conta das vendas."""
+        for pagamento in await self.caixa.pagas_recentes():
+            try:
+                valor = await self.caixa.devolucao(pagamento)
+            except EfiErro as erro:
+                log.warning("Parei de procurar devoluções: %s", erro)
+                return
+            if not valor:
+                continue
+            pedido, total = await self.loja.pedido(pagamento.pedido_id), pagamento.devolvido + valor >= pagamento.valor
+            if total:
+                await self.loja.mudar(pedido, pedido.status, DEVOLVIDO)
+                self.pedidos.discard(pedido.channel_id)
+            else:
+                await self.loja.atualizar(pedido.id, valor=pagamento.valor - pagamento.devolvido - valor)
+            servidor = self.bot.get_guild(pedido.guild_id)
+            vendas = await buscar_canal(servidor, CANAL_VENDAS_ID) if servidor else None
+            if vendas is not None:
+                await vendas.send(
+                    view=cartao(
+                        f"↩️ Devolução • pedido #{pedido.id}",
+                        f"{reais(valor)} devolvidos para <@{pedido.user_id}>. {'A venda saiu do total.' if total else 'O total foi corrigido.'}",
+                    ),
+                    allowed_mentions=SEM_MENCOES,
+                )
 
     @commands.Cog.listener()
     async def on_guild_channel_delete(self, canal: discord.abc.GuildChannel) -> None:
         if canal.id in self.pedidos and (pedido := await self.loja.do_canal(canal.id)):
-            await self.encerrar(pedido, CANCELADO, "")
+            await self._canal_sumiu(pedido)
 
     @commands.Cog.listener()
     async def on_member_remove(self, membro: discord.Member) -> None:
-        for pedido in await self.loja.abertos(membro.guild.id, membro.id):
-            await self.encerrar(pedido, CANCELADO, "A pessoa saiu do servidor.")
-
-
-def _inteiro(texto: str, minimo: int, maximo: int) -> bool:
-    return texto.isascii() and texto.isdigit() and minimo <= int(texto) <= maximo
+        for pedido in await self.loja.em_andamento(membro.guild.id, membro.id):
+            if pedido.status == ABERTO:
+                await self.cancelar(pedido, "A pessoa saiu do servidor.")
+            else:
+                await self._alertar(
+                    f"<@{membro.id}> saiu do servidor com o pedido **#{pedido.id}** pago e não entregue. Vejam se é caso de devolver."
+                )
 
 
 def _permissoes(
@@ -842,9 +931,3 @@ def _permissoes(
         if chefe := servidor.get_member(chefe_id):
             permissoes[chefe] = discord.PermissionOverwrite(**falar)
     return permissoes
-
-
-async def _dizer(interaction: discord.Interaction, texto: str) -> None:
-    """Resposta que só quem clicou vê."""
-    enviar = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
-    await enviar(view=criar_aviso(texto), ephemeral=True, allowed_mentions=SEM_MENCOES)

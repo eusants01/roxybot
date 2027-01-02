@@ -24,3 +24,15 @@ def reais(centavos: int) -> str:
 
 def com_desconto(centavos: int, percentual: int) -> int:
     return centavos - (centavos * percentual + 50) // 100
+
+
+def para_api(centavos: int) -> str:
+    """O formato que os bancos usam: "19.00"."""
+    return f"{centavos // 100}.{centavos % 100:02}"
+
+
+def de_api(texto: str) -> int:
+    achado = re.fullmatch(r"(\d{1,10})\.(\d{2})", texto)
+    if achado is None:
+        raise ValueError("valor fora do padrão do Pix")
+    return int(achado[1]) * 100 + int(achado[2])

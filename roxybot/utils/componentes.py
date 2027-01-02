@@ -1,9 +1,12 @@
 """Peças visuais da Roxy. Tudo aqui usa Componentes V2 (LayoutView)."""
 
+import logging
 from collections.abc import Sequence
 
 import discord
 from discord.ext import commands
+
+log = logging.getLogger(__name__)
 
 COR_ROXY = discord.Color.from_str("#B84BFF")
 
@@ -43,6 +46,15 @@ def criar_cartao_membro(
         for secao in destaques:
             cartao.add_item(secao)
     return discord.ui.LayoutView(timeout=None).add_item(cartao)
+
+
+async def dizer(interaction: discord.Interaction, texto: str) -> None:
+    """Resposta que só quem clicou vê."""
+    enviar = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
+    try:
+        await enviar(view=criar_aviso(texto), ephemeral=True, allowed_mentions=discord.AllowedMentions.none())
+    except discord.NotFound:
+        log.info("O canal foi apagado antes da resposta.")
 
 
 async def responder(ctx: commands.Context, texto: str, *, titulo: str | None = None) -> None:

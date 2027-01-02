@@ -5,9 +5,9 @@ import re
 import discord
 
 from ..equipe import CANAL_AVALIACOES_ID
-from ..models import LojaCupom, LojaPedido, LojaProduto
+from ..models import LojaAceite, LojaCupom, LojaPagamento, LojaPedido, LojaProduto
 from ..utils.componentes import COR_ROXY
-from .banco import CONCLUIDO, Resumo, vencido
+from .banco import ABERTO, CONCLUIDO, DEVOLVIDO, PAGO, VENDIDO, Resumo, vencido
 from .dinheiro import com_desconto, reais
 from .equipe import CARGO_CHEFE_VENDAS_ID, CARGO_VENDEDOR_ID
 
@@ -18,6 +18,8 @@ VERDE, CINZA, AMARELO = (discord.Colour.from_str(cor) for cor in ("#52C878", "#8
 # Limites dos menus do Discord: 25 opções, e uma delas é "Outro pedido".
 MAX_CUPONS, MAX_PRODUTOS = 25, 24
 OUTRO = "outro"
+# Termos e idade.
+ACEITES = 2
 
 Estilo = discord.ButtonStyle
 BOTOES = {
@@ -25,11 +27,17 @@ BOTOES = {
     "comprar": ("Comprar", "🛍️", Estilo.primary),
     "cupom": ("Cupom", "🎟️", Estilo.secondary),
     "produtos": ("Produtos", "📦", Estilo.secondary),
+    "termos": ("Termos", "📜", Estilo.secondary),
     # Pedido. O número é o do pedido.
     "assumir": ("Assumir", "✋", Estilo.primary),
-    "confirmar": ("Confirmar compra", "✅", Estilo.success),
+    "pix": ("Gerar Pix", "💠", Estilo.success),
     "cancelar": ("Cancelar pedido", "✖️", Estilo.danger),
     "aplicar": ("Usar cupom", "🎟️", Estilo.secondary),
+    "copiar": ("Copiar código", "📋", Estilo.secondary),
+    "renovar": ("Gerar novo Pix", "🔄", Estilo.success),
+    "entregar": ("Entreguei", "📦", Estilo.success),
+    # Cartões antigos ainda têm este botão. Ele só abre a cobrança: ninguém confirma pagamento na mão.
+    "confirmar": ("Gerar Pix", "💠", Estilo.success),
     "avaliar": ("Avaliar compra", "⭐", Estilo.primary),
     "apagar": ("Apagar canal", "🗑️", Estilo.danger),
     # Gestão.
@@ -95,7 +103,8 @@ def preco_do(pedido: LojaPedido) -> str:
 
 
 def cartao_pedido(
-    pedido: LojaPedido, *, aviso: str = "", vantagem: str = "", chamar: bool = False, imagem_url: str | None = None
+    pedido: LojaPedido, *, aviso: str = "", vantagem: str = "", chamar: bool = False, imagem_url: str | None = None,
+    pagamento: LojaPagamento | None = None, aceite: LojaAceite | None = None,
 ) -> discord.ui.LayoutView:
     linhas = [
         f"{ITEM} **Cliente:** <@{pedido.user_id}>",
@@ -108,16 +117,25 @@ def cartao_pedido(
         linhas.append(f"{ITEM} **Cupom:** `{pedido.cupom}` ({pedido.desconto}%)")
     if vantagem:
         linhas.append(f"{ITEM} **Vantagem do cliente:** {vantagem}\n-# Não entra sozinha no valor: a equipe aplica quando couber.")
-    if pedido.vendedor_id:
-        situacao = f"{ITEM} Atendimento com <@{pedido.vendedor_id}>."
+    if aceite:
+        linhas.append(f"{ITEM} **Termos:** aceitos <t:{aceite.aceito_em}:f>")
+    if pagamento:
+        linhas.append(f"{ITEM} **{'Pago' if pedido.status == PAGO else 'Pix gerado'}:** {reais(pagamento.valor)}")
+    atendente = f"{ITEM} Atendimento com <@{pedido.vendedor_id}>." if pedido.vendedor_id else ""
+    if pedido.status == PAGO:
+        situacao = f"{ITEM} ✅ Pagamento confirmado pelo banco. Falta a entrega."
+        botoes = [BotaoLoja("entregar", pedido.id)]
     else:
-        situacao = f"{ITEM} A equipe vai confirmar disponibilidade, valor e forma de pagamento neste canal."
-    situacao += "\n-# Nunca mande senha, código ou dados de cartão aqui. A equipe não pede isso."
-    botoes = [BotaoLoja("confirmar", pedido.id), BotaoLoja("cancelar", pedido.id)]
-    if not pedido.cupom:
-        botoes.append(BotaoLoja("aplicar", pedido.id))
-    if not pedido.vendedor_id:
-        botoes.insert(0, BotaoLoja("assumir", pedido.id))
+        situacao = atendente or f"{ITEM} A equipe vai combinar os detalhes e gerar o Pix neste canal."
+        situacao += (
+            "\n-# Pague só pelo Pix que a Roxy gerar aqui. Nunca mande senha, código ou dados de cartão: a equipe não pede isso."
+        )
+        botoes = [BotaoLoja("pix", pedido.id, rotulo="Novo Pix" if pagamento else ""), BotaoLoja("cancelar", pedido.id)]
+        # Com o Pix na mão do cliente, o valor não pode mudar por baixo.
+        if not pedido.cupom and not pagamento:
+            botoes.append(BotaoLoja("aplicar", pedido.id))
+        if not pedido.vendedor_id:
+            botoes.insert(0, BotaoLoja("assumir", pedido.id))
     view = cartao(
         f"{TITULO} Pedido #{pedido.id}{_marca(pedido)}", "\n".join(linhas), aviso, situacao,
         cor=AMARELO if pedido.teste else COR_ROXY, botoes=(botoes,), imagem_url=imagem_url,
@@ -125,6 +143,44 @@ def cartao_pedido(
     if chamar:
         view.add_item(discord.ui.TextDisplay(f"<@&{CARGO_VENDEDOR_ID}> <@&{CARGO_CHEFE_VENDAS_ID}> pedido novo de <@{pedido.user_id}>."))
     return view
+
+
+def cartao_pix(pedido: LojaPedido, pagamento: LojaPagamento, imagem_url: str) -> discord.ui.LayoutView:
+    caixa = discord.ui.Container(accent_color=AMARELO if pedido.teste else VERDE)
+    caixa.add_item(
+        discord.ui.TextDisplay(
+            f"## 💠 Pix do pedido #{pedido.id}{_marca(pedido)}\n"
+            f"{ITEM} **Valor:** {reais(pagamento.valor)}\n"
+            f"{ITEM} **Vence:** <t:{pagamento.vence_em}:R>"
+        )
+    )
+    caixa.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(imagem_url, description="QR Code do Pix")))
+    caixa.add_item(
+        discord.ui.TextDisplay(
+            f"**Pix copia e cola**\n```\n{pagamento.codigo}\n```\n"
+            f"{ITEM} Confira o **valor** no app do banco antes de pagar.\n"
+            f"{ITEM} Pagou? É só esperar: eu confirmo aqui assim que o dinheiro cair."
+        )
+    )
+    caixa.add_item(discord.ui.ActionRow(BotaoLoja("copiar", pedido.id)))
+    view = discord.ui.LayoutView(timeout=None).add_item(caixa)
+    return view.add_item(discord.ui.TextDisplay(f"<@{pedido.user_id}>, seu Pix está pronto."))
+
+
+def cartao_pix_parado(pedido: LojaPedido, texto: str, *, renovar: bool = False) -> discord.ui.LayoutView:
+    """Entra no lugar do QR Code, para ninguém tentar pagar por ele."""
+    botoes = ((BotaoLoja("renovar", pedido.id),),) if renovar else ()
+    return cartao(f"💠 Pix do pedido #{pedido.id}", texto, cor=CINZA, botoes=botoes)
+
+
+def cartao_pago(pedido: LojaPedido) -> discord.ui.LayoutView:
+    equipe = f"<@{pedido.vendedor_id}>" if pedido.vendedor_id else f"<@&{CARGO_VENDEDOR_ID}>"
+    return cartao(
+        f"✅ Pagamento confirmado{_marca(pedido)}",
+        f"<@{pedido.user_id}>, o banco confirmou **{reais(pedido.valor or 0)}**. Obrigada!",
+        f"{equipe}, pode entregar **{texto_seguro(pedido.produto, 120)}**. Depois, toque em **Entreguei**.",
+        cor=AMARELO if pedido.teste else VERDE, botoes=((BotaoLoja("entregar", pedido.id),),),
+    )
 
 
 def cartao_encerrado(pedido: LojaPedido, quem: str) -> discord.ui.LayoutView:
@@ -137,34 +193,70 @@ def cartao_encerrado(pedido: LojaPedido, quem: str) -> discord.ui.LayoutView:
         destino = "usado nesta compra" if concluido and not pedido.teste else "liberado de novo"
         linhas.append(f"{ITEM} **Cupom:** `{pedido.cupom}`, {destino}")
     if concluido:
-        fim = f"Obrigada pela compra! Conte como foi: sua avaliação aparece em <#{CANAL_AVALIACOES_ID}>."
-        if pedido.teste:
-            fim = "Era só um teste: nada entrou nas vendas. Pode avaliar também, que não sai no canal público."
+        fim = (
+            f"Algo errado com a entrega? Escreva aqui.\nDeu tudo certo? Sua avaliação aparece em <#{CANAL_AVALIACOES_ID}>."
+            if not pedido.teste
+            else "Era só um teste: nada entrou nas vendas. Pode avaliar também, que não sai no canal público."
+        )
     else:
         fim = "Mudou de ideia? É só abrir outro pedido."
     botoes = (BotaoLoja("avaliar", pedido.id),) if concluido and not pedido.nota else ()
     return cartao(
-        f"{'✅ Compra confirmada' if concluido else '✖️ Pedido cancelado'} • #{pedido.id}{_marca(pedido)}",
+        f"{'📦 Pedido entregue' if concluido else '✖️ Pedido cancelado'} • #{pedido.id}{_marca(pedido)}",
         "\n".join(linhas), f"{quem}\n{fim}", cor=VERDE if concluido else CINZA,
         botoes=((*botoes, BotaoLoja("apagar", pedido.id)),),
     )
 
 
-def cartao_registro(pedido: LojaPedido) -> discord.ui.LayoutView:
-    concluido = pedido.status == CONCLUIDO
+def cartao_registro(pedido: LojaPedido, pagamento: LojaPagamento | None = None) -> discord.ui.LayoutView:
+    """O que fica guardado de cada venda. O número do Pix permite achar o pagamento no extrato do banco."""
+    vendido = pedido.status in VENDIDO
     linhas = [f"{ITEM} **Cliente:** <@{pedido.user_id}>", f"{ITEM} **Produto ou serviço:** {texto_seguro(pedido.produto, 120)}"]
-    if concluido:
+    if vendido:
         linhas.append(f"{ITEM} **Valor pago:** {reais(pedido.valor or 0)}")
+        if pedido.preco is not None and pedido.preco != pedido.valor:
+            linhas.append(f"{ITEM} **Preço de tabela:** {reais(pedido.preco)}")
     if pedido.cupom:
         linhas.append(f"{ITEM} **Cupom:** `{pedido.cupom}` ({pedido.desconto}%)")
     if pedido.vendedor_id:
         linhas.append(f"{ITEM} **Vendedor:** <@{pedido.vendedor_id}>")
-    titulo = "💰 Venda" if concluido else "✖️ Pedido cancelado"
+    if vendido and pagamento:
+        linhas.append(f"{ITEM} **Pix gerado por:** <@{pagamento.gerado_por}>")
+        linhas.append(f"-# Pix `{pagamento.e2e or pagamento.txid}`")
+    titulo = "💰 Venda" if vendido else "✖️ Pedido cancelado"
     return cartao(
         f"{titulo} #{pedido.id}{_marca(pedido)}", "\n".join(linhas),
-        f"-# Aberto <t:{pedido.criado_em}:f> • Encerrado <t:{pedido.encerrado_em or pedido.criado_em}:f>",
-        cor=AMARELO if pedido.teste else VERDE if concluido else CINZA,
+        f"-# Aberto <t:{pedido.criado_em}:f> • {'Pago' if vendido else 'Encerrado'} <t:{pedido.encerrado_em or pedido.criado_em}:f>",
+        cor=AMARELO if pedido.teste else VERDE if vendido else CINZA,
     )
+
+
+SITUACOES = {
+    ABERTO: "esperando pagamento", PAGO: "pago, falta entregar", CONCLUIDO: "pago e entregue", DEVOLVIDO: "devolvido",
+}
+
+
+def cartao_consulta(pedido: LojaPedido, pagamento: LojaPagamento | None, aceite: LojaAceite | None) -> discord.ui.LayoutView:
+    """Tudo sobre um pedido, para a chefia resolver uma dúvida ou contestação."""
+    linhas = [
+        f"{ITEM} **Situação:** {SITUACOES.get(pedido.status, 'cancelado')}",
+        f"{ITEM} **Cliente:** <@{pedido.user_id}> (`{pedido.user_id}`)",
+        f"{ITEM} **Produto ou serviço:** {texto_seguro(pedido.produto, 120)}",
+        f"{ITEM} **Aberto:** <t:{pedido.criado_em}:f> em <#{pedido.channel_id}>",
+    ]
+    if pedido.vendedor_id:
+        linhas.append(f"{ITEM} **Vendedor:** <@{pedido.vendedor_id}>")
+    if aceite:
+        linhas.append(f"{ITEM} **Termos:** versão `{aceite.versao}`, aceita <t:{aceite.aceito_em}:f>")
+    dinheiro = ""
+    if pagamento:
+        dinheiro = f"{ITEM} **Cobrança:** {reais(pagamento.valor)}, {pagamento.estado}"
+        if pagamento.pago_em:
+            dinheiro += f"\n{ITEM} **Pago:** <t:{pagamento.pago_em}:f>"
+        if pagamento.devolvido:
+            dinheiro += f"\n{ITEM} **Devolvido:** {reais(pagamento.devolvido)}"
+        dinheiro += f"\n-# Cobrança `{pagamento.txid}`" + (f"\n-# Pix `{pagamento.e2e}`" if pagamento.e2e else "")
+    return cartao(f"🔎 Pedido #{pedido.id}{_marca(pedido)}", "\n".join(linhas), dinheiro)
 
 
 def cartao_avaliacao(pedido: LojaPedido, nota: int, comentario: str) -> discord.ui.LayoutView:
@@ -196,7 +288,9 @@ def lista_de_produtos(produtos: list[LojaProduto]) -> str:
     return completa if len(completa) <= 3600 else "\n".join(linhas)
 
 
-def cartao_gestao(cupons: list[tuple[LojaCupom, int]], produtos: list[LojaProduto]) -> discord.ui.LayoutView:
+def cartao_gestao(
+    cupons: list[tuple[LojaCupom, int]], produtos: list[LojaProduto], pix: str
+) -> discord.ui.LayoutView:
     linhas = []
     for cupom, usos in cupons:
         partes = [f"**{cupom.desconto}%**", f"{usos}/{cupom.limite} usos" if cupom.limite else f"{usos} uso(s)"]
@@ -230,6 +324,8 @@ def cartao_gestao(cupons: list[tuple[LojaCupom, int]], produtos: list[LojaProdut
     if produtos:
         botoes.append(BotaoLoja("tiraproduto"))
     caixa.add_item(discord.ui.ActionRow(*botoes))
+    caixa.add_item(discord.ui.Separator())
+    caixa.add_item(discord.ui.TextDisplay(f"**💠 Pix**\n{pix}"))
     caixa.add_item(discord.ui.TextDisplay("-# Para mudar um cupom ou produto, adicione de novo com o mesmo código ou nome."))
     return discord.ui.LayoutView(timeout=None).add_item(caixa)
 
@@ -241,7 +337,8 @@ def texto_resumo(resumo: Resumo) -> tuple[str, ...]:
         f"{ITEM} **Total:** {reais(resumo.total)}",
         f"{ITEM} **Ticket médio:** {reais(resumo.total // resumo.vendas) if resumo.vendas else '—'}",
         f"{ITEM} **Descontos dados:** {reais(resumo.descontos)}",
-        f"{ITEM} **Cancelados:** {resumo.cancelados} • **Abertos agora:** {resumo.abertos}",
+        f"{ITEM} **Cancelados:** {resumo.cancelados} • **Devolvidos:** {resumo.devolvidos}",
+        f"{ITEM} **Abertos agora:** {resumo.abertos} • **Falta entregar:** {resumo.a_entregar}",
     ]
     if media:
         numeros.append(f"{ITEM} **Avaliação:** {media} de 5 ({len(resumo.notas)})")
@@ -292,8 +389,18 @@ class FormularioCompra(discord.ui.Modal):
             longo=True, placeholder="Ex.: cargo personalizado", required=not produtos, min_length=None if produtos else 3, max_length=600,
         )
         self.cupom = _campo("Cupom (opcional)", "Cada cupom vale uma vez por pessoa.", required=False, max_length=32)
-        self.add_item(self.detalhes)
-        self.add_item(self.cupom)
+        self.termos = discord.ui.Label(
+            text="Termos da loja", description="Leia no botão Termos do painel. Marque os dois.",
+            component=discord.ui.CheckboxGroup(
+                options=[
+                    discord.CheckboxGroupOption(label="Li e aceito os termos", value="termos"),
+                    discord.CheckboxGroupOption(label="Tenho 18 anos ou autorização do meu responsável", value="idade"),
+                ],
+                min_values=ACEITES, max_values=ACEITES,
+            ),
+        )
+        for campo in (self.detalhes, self.cupom, self.termos):
+            self.add_item(campo)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
         await self.cog.criar_pedido(
@@ -301,6 +408,7 @@ class FormularioCompra(discord.ui.Modal):
             escolha=self.produto.component.values[0] if self.produto else OUTRO,
             detalhes=self.detalhes.component.value.strip(),
             cupom=self.cupom.component.value,
+            aceitou=len(self.termos.component.values) == ACEITES,
         )
 
 
@@ -315,22 +423,24 @@ class FormularioUsarCupom(discord.ui.Modal):
         await self.cog.aplicar_cupom(interaction, self.id_, self.codigo.component.value)
 
 
-class FormularioConfirmar(discord.ui.Modal):
-    def __init__(self, cog, pedido: LojaPedido) -> None:
-        super().__init__(title=f"Confirmar compra #{pedido.id}")
+class FormularioValor(discord.ui.Modal):
+    """Valor do Pix. Já vem com a conta do cupom feita, quando o produto tem preço."""
+
+    def __init__(self, cog, pedido: LojaPedido, pagamento: LojaPagamento | None) -> None:
+        super().__init__(title=f"Gerar Pix do pedido #{pedido.id}")
         self.cog, self.id_ = cog, pedido.id
         calculado = com_desconto(pedido.preco, pedido.desconto) if pedido.preco is not None else None
-        dica = "Confirme só depois de conferir o pagamento."
-        if pedido.desconto:
-            dica += f" Já com os {pedido.desconto}% do cupom." if calculado is not None else f" Aplique os {pedido.desconto}% do cupom."
-        self.valor = _campo(
-            "Valor pago", dica, max_length=15, placeholder="Ex.: 25,00",
-            default=reais(calculado).removeprefix("R$ ") if calculado is not None else None,
-        )
+        dica = "O cliente recebe o QR Code e o copia e cola com este valor."
+        if pagamento:
+            calculado, dica = pagamento.valor, "O Pix anterior deixa de valer na hora."
+        elif pedido.desconto:
+            dica = f"Já com os {pedido.desconto}% do cupom." if calculado is not None else f"Aplique os {pedido.desconto}% do cupom."
+        inicial = reais(calculado).removeprefix("R$ ") if calculado is not None else None
+        self.valor = _campo("Valor do Pix", dica, max_length=15, placeholder="Ex.: 25,00", default=inicial)
         self.add_item(self.valor)
 
     async def on_submit(self, interaction: discord.Interaction) -> None:
-        await self.cog.confirmar(interaction, self.id_, self.valor.component.value)
+        await self.cog.gerar_pix(interaction, self.id_, self.valor.component.value)
 
 
 class FormularioAvaliar(discord.ui.Modal):

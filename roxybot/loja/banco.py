@@ -7,9 +7,12 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from ..database import Database
-from ..models import LojaAjuste, LojaCupom, LojaPedido, LojaProduto, StoreclubCouponUse
+from ..models import LojaAceite, LojaAjuste, LojaCupom, LojaPedido, LojaProduto, StoreclubCouponUse
 
-ABERTO, CONCLUIDO, CANCELADO = "aberto", "concluido", "cancelado"
+# aberto → pago (o banco confirmou) → concluido (entregue). Ou cancelado, antes de pagar, ou devolvido, depois.
+ABERTO, PAGO, CONCLUIDO, CANCELADO, DEVOLVIDO = "aberto", "pago", "concluido", "cancelado", "devolvido"
+ANDAMENTO = (ABERTO, PAGO)
+VENDIDO = (PAGO, CONCLUIDO, DEVOLVIDO)
 RESERVADO, USADO, LIVRE = "reserved", "redeemed", "released"
 DIA = 86_400
 
@@ -23,6 +26,8 @@ class Resumo:
     descontos: int = 0
     abertos: int = 0
     cancelados: int = 0
+    devolvidos: int = 0
+    a_entregar: int = 0
     notas: list[int] = field(default_factory=list)
     vendedores: dict[int, list[int]] = field(default_factory=dict)
     produtos: dict[str, int] = field(default_factory=dict)
@@ -211,8 +216,9 @@ class Loja:
         async with self.sessions() as sessao:
             return await sessao.get(LojaPedido, id_)
 
-    async def abertos(self, servidor: int | None = None, pessoa: int | None = None) -> list[LojaPedido]:
-        consulta = select(LojaPedido).where(LojaPedido.status == ABERTO)
+    async def em_andamento(self, servidor: int | None = None, pessoa: int | None = None) -> list[LojaPedido]:
+        """Esperando pagamento ou entrega."""
+        consulta = select(LojaPedido).where(LojaPedido.status.in_(ANDAMENTO))
         if servidor is not None:
             consulta = consulta.where(LojaPedido.guild_id == servidor)
         if pessoa is not None:
@@ -240,19 +246,19 @@ class Loja:
             await sessao.execute(update(LojaPedido).where(LojaPedido.id == id_).values(**valores))
             await sessao.commit()
 
-    async def encerrar(self, pedido: LojaPedido, status: str, **valores) -> bool:
-        """Encerra uma vez só, mesmo com dois cliques, e acerta o cupom na mesma operação."""
+    async def mudar(self, pedido: LojaPedido, de: str, para: str, **valores) -> bool:
+        """Muda de etapa uma vez só, mesmo com dois cliques ou dois bots, e acerta o cupom na mesma operação."""
         async with self.sessions() as sessao:
             resultado = await sessao.execute(
                 update(LojaPedido)
-                .where(LojaPedido.id == pedido.id, LojaPedido.status == ABERTO)
-                .values(status=status, encerrado_em=int(time.time()), **valores)
+                .where(LojaPedido.id == pedido.id, LojaPedido.status == de)
+                .values(status=para, encerrado_em=int(time.time()), **valores)
             )
             if resultado.rowcount != 1:
                 return False
-            if pedido.cupom:
+            if pedido.cupom and de == ABERTO:
                 # Em teste, o cupom volta a ficar livre.
-                gasto = status == CONCLUIDO and not pedido.teste
+                gasto = para == PAGO and not pedido.teste
                 await sessao.execute(
                     update(StoreclubCouponUse)
                     .where(
@@ -263,6 +269,18 @@ class Loja:
                 )
             await sessao.commit()
             return True
+
+    # Termos ----------------------------------------------------------------------
+    async def aceite(self, pedido_id: int) -> LojaAceite | None:
+        async with self.sessions() as sessao:
+            return await sessao.get(LojaAceite, pedido_id)
+
+    async def aceitar_termos(self, servidor: int, pedido_id: int, versao: str, texto: str) -> None:
+        """Guarda também o texto: se os termos mudarem, dá para mostrar o que a pessoa aceitou."""
+        async with self.sessions() as sessao:
+            await sessao.merge(LojaAjuste(guild_id=servidor, chave=f"termos:{versao}", valor=texto))
+            sessao.add(LojaAceite(pedido_id=pedido_id, versao=versao, aceito_em=int(time.time())))
+            await sessao.commit()
 
     async def avaliar(self, id_: int, nota: int, comentario: str) -> bool:
         async with self.sessions() as sessao:
@@ -280,7 +298,7 @@ class Loja:
             pedidos = await sessao.scalars(
                 select(LojaPedido).where(
                     LojaPedido.guild_id == servidor, LojaPedido.teste.is_(False),
-                    (LojaPedido.encerrado_em >= desde) | (LojaPedido.status == ABERTO),
+                    (LojaPedido.encerrado_em >= desde) | LojaPedido.status.in_(ANDAMENTO),
                 )
             )
             for pedido in pedidos:
@@ -290,6 +308,11 @@ class Loja:
                 if pedido.status == CANCELADO:
                     resumo.cancelados += 1
                     continue
+                if pedido.status == DEVOLVIDO:
+                    resumo.devolvidos += 1
+                    continue
+                if pedido.status == PAGO:
+                    resumo.a_entregar += 1
                 valor = pedido.valor or 0
                 resumo.vendas += 1
                 resumo.total += valor

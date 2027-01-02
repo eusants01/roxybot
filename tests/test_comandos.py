@@ -17,6 +17,7 @@ class ComandosTest(ServidorTest):
             "ficha": f"<@{CRIADOR_ID}>",
             "configurar-registro": f"<#{CHAT}>",
             "teste-cupom": "STORECLUB5",
+            "pedido": "1",
         }
         for comando in self.bot.commands:
             with self.subTest(comando.name):

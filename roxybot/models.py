@@ -120,6 +120,39 @@ class LojaPedido(Base):
     encerrado_em: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
+# Tabelas à parte porque `create_all` não acrescenta colunas em uma tabela que já existe.
+class LojaPagamento(Base):
+    """Cada cobrança criada no banco. Um pedido pode ter várias, mas só a mais nova vale."""
+
+    __tablename__ = "loja_pagamentos"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    pedido_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
+    # Sorteado aqui e gravado antes de falar com o banco: uma cobrança nunca fica sem dono.
+    txid: Mapped[str] = mapped_column(String(35), nullable=False, unique=True)
+    valor: Mapped[int] = mapped_column(Integer, nullable=False)
+    codigo: Mapped[str] = mapped_column(Text, nullable=False)
+    mensagem_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    estado: Mapped[str] = mapped_column(String(16), nullable=False, index=True)
+    gerado_por: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    vence_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    pago_em: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    # O número do Pix no Banco Central. Único: o mesmo Pix nunca paga dois pedidos.
+    e2e: Mapped[str | None] = mapped_column(String(64), nullable=True, unique=True)
+    devolvido: Mapped[int] = mapped_column(Integer, nullable=False)
+
+
+class LojaAceite(Base):
+    """Qual versão dos termos a pessoa aceitou em cada pedido."""
+
+    __tablename__ = "loja_aceites"
+
+    pedido_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
+    versao: Mapped[str] = mapped_column(String(16), nullable=False)
+    aceito_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+
+
 class LojaCupom(Base):
     __tablename__ = "loja_cupons"
     __table_args__ = (UniqueConstraint("guild_id", "codigo", name="uq_loja_cupom"),)

@@ -52,7 +52,7 @@ from ..parcerias.propostas import (
     dados_de,
     faltando,
 )
-from ..utils.componentes import COR_ROXY, criar_aviso, responder
+from ..utils.componentes import COR_ROXY, criar_aviso, dizer, responder
 from ..utils.envio import PASTA_BANNERS, buscar_canal
 from ..utils.membros import simplificar
 from ..utils.texto import dividir, nome_limpo, texto_da_mensagem
@@ -232,38 +232,38 @@ class Parcerias(commands.Cog):
             return
         parceria = await self.propostas.buscar(id_)
         if parceria is None or parceria.guild_id != interaction.guild.id:
-            await _dizer(interaction, "Não encontrei essa proposta.")
+            await dizer(interaction, "Não encontrei essa proposta.")
             return
         equipe = e_equipe(interaction.user)
         if not equipe and (interaction.user.id != parceria.user_id or acao not in ("chamar", "encerrar")):
-            await _dizer(interaction, "Esse botão é da equipe do Connect Club.")
+            await dizer(interaction, "Esse botão é da equipe do Connect Club.")
             return
         if acao == "apagar":
             await self._apagar(interaction, parceria)
         elif not parceria.aberta:
-            await _dizer(interaction, "Esse atendimento já foi encerrado.")
+            await dizer(interaction, "Esse atendimento já foi encerrado.")
         elif acao == "chamar":
             await interaction.response.defer(ephemeral=True, thinking=True)
-            await _dizer(interaction, await self._chamar_equipe(parceria, "A pessoa pediu para falar com a equipe."))
+            await dizer(interaction, await self._chamar_equipe(parceria, "A pessoa pediu para falar com a equipe."))
         elif acao == "assumir":
             await interaction.response.defer(ephemeral=True, thinking=True)
             await self._assumir(parceria, interaction.user)
-            await _dizer(interaction, f"É com você: <#{parceria.channel_id}>. Lá, eu só falo se me chamarem pelo nome.")
+            await dizer(interaction, f"É com você: <#{parceria.channel_id}>. Lá, eu só falo se me chamarem pelo nome.")
         elif acao == "encerrar":
             await interaction.response.defer(ephemeral=True, thinking=True)
             fechou = await self.encerrar(parceria, f"Encerrado por {interaction.user.mention}.")
-            await _dizer(interaction, "Atendimento encerrado." if fechou else "Esse atendimento já foi encerrado.")
+            await dizer(interaction, "Atendimento encerrado." if fechou else "Esse atendimento já foi encerrado.")
         elif parceria.etapa == APROVADA:
-            await _dizer(interaction, "Essa parceria já foi aprovada.")
+            await dizer(interaction, "Essa parceria já foi aprovada.")
         elif parceria.user_id == interaction.user.id and interaction.user.id not in CHEFES:
-            await _dizer(interaction, "Você não pode decidir a própria proposta.")
+            await dizer(interaction, "Você não pode decidir a própria proposta.")
         else:
             await interaction.response.send_modal(FormularioDecisao(self, id_, acao == "aprovar"))
 
     async def _mostrar_formulario(self, interaction: discord.Interaction) -> None:
         aberta = await self.propostas.da_pessoa(interaction.guild.id, interaction.user.id)
         if aberta is not None and interaction.guild.get_channel(aberta.channel_id) is not None:
-            await _dizer(interaction, f"Você já tem um atendimento aberto: <#{aberta.channel_id}>")
+            await dizer(interaction, f"Você já tem um atendimento aberto: <#{aberta.channel_id}>")
             return
         if aberta is not None:
             # O canal foi apagado à mão enquanto a Roxy estava fora do ar.
@@ -277,7 +277,7 @@ class Parcerias(commands.Cog):
         await interaction.response.defer(ephemeral=True, thinking=True)
         async with self._abrindo:
             if aberta := await self.propostas.da_pessoa(servidor.id, membro.id):
-                await _dizer(interaction, f"Você já tem um atendimento aberto: <#{aberta.channel_id}>")
+                await dizer(interaction, f"Você já tem um atendimento aberto: <#{aberta.channel_id}>")
                 return
             canal = None
             try:
@@ -305,10 +305,10 @@ class Parcerias(commands.Cog):
                     if isinstance(erro, discord.Forbidden)
                     else "Algo falhou do meu lado. Tente de novo em instantes."
                 )
-                await _dizer(interaction, f"Não consegui abrir o seu ticket. {motivo}")
+                await dizer(interaction, f"Não consegui abrir o seu ticket. {motivo}")
                 return
             self.tickets.add(canal.id)
-        await _dizer(interaction, f"Seu atendimento começou: {canal.mention}. A Roxy já está indo para lá.")
+        await dizer(interaction, f"Seu atendimento começou: {canal.mention}. A Roxy já está indo para lá.")
         self._em_segundo_plano(self._comecar(servidor, canal, parceria.id))
 
     async def _liberar_emojis(self, canal: discord.TextChannel) -> None:
@@ -690,15 +690,15 @@ class Parcerias(commands.Cog):
         divulgacao = await self.divulgacoes.buscar(id_)
         parceria = await self.propostas.buscar(divulgacao.parceria_id) if divulgacao else None
         if parceria is None or parceria.guild_id != interaction.guild.id:
-            await _dizer(interaction, "Não encontrei essa divulgação.")
+            await dizer(interaction, "Não encontrei essa divulgação.")
         elif not e_equipe(interaction.user):
-            await _dizer(interaction, "Esse botão é da equipe do Connect Club.")
+            await dizer(interaction, "Esse botão é da equipe do Connect Club.")
         elif parceria.user_id == interaction.user.id and interaction.user.id not in CHEFES:
-            await _dizer(interaction, "Você não pode liberar a própria divulgação.")
+            await dizer(interaction, "Você não pode liberar a própria divulgação.")
         elif divulgacao.situacao != CONFERIR:
-            await _dizer(interaction, "Essa versão já foi resolvida ou trocada por uma mais nova.")
+            await dizer(interaction, "Essa versão já foi resolvida ou trocada por uma mais nova.")
         elif not parceria.aberta:
-            await _dizer(interaction, "Esse atendimento já foi encerrado.")
+            await dizer(interaction, "Esse atendimento já foi encerrado.")
         elif acao == "devolver":
             await interaction.response.send_modal(FormularioAjuste(self, id_))
         else:
@@ -707,20 +707,20 @@ class Parcerias(commands.Cog):
             # Publicar troca o endereço guardado: a prévia deixa de ser a mensagem atual.
             previa = (divulgacao.canal_id, divulgacao.mensagem_id)
             if divulgacao.banner_anexo and banner is None:
-                await _dizer(interaction, "O banner não está mais no ticket. Use **Pedir ajuste** para a pessoa mandar de novo.")
+                await dizer(interaction, "O banner não está mais no ticket. Use **Pedir ajuste** para a pessoa mandar de novo.")
             elif not await self.divulgacoes.mudar(id_, CONFERIR, situacao=PUBLICANDO):
-                await _dizer(interaction, "Essa versão já foi resolvida ou trocada por uma mais nova.")
+                await dizer(interaction, "Essa versão já foi resolvida ou trocada por uma mais nova.")
             elif await self._publicar(interaction.guild, parceria, divulgacao, banner):
                 publicada = _link(parceria.guild_id, divulgacao)
                 await self._trocar_previa(interaction.guild, *previa, f"📣 Publicada por {interaction.user.mention}: {publicada}")
-                await _dizer(interaction, "Publicado.")
+                await dizer(interaction, "Publicado.")
             else:
-                await _dizer(interaction, f"O Discord não me deixou publicar. Confira minhas permissões em <#{CANAL_PARCEIROS_ID}>.")
+                await dizer(interaction, f"O Discord não me deixou publicar. Confira minhas permissões em <#{CANAL_PARCEIROS_ID}>.")
 
     async def devolver_divulgacao(self, interaction: discord.Interaction, id_: int, recado: str) -> None:
         await interaction.response.defer(ephemeral=True, thinking=True)
         if not e_equipe(interaction.user) or not await self.divulgacoes.mudar(id_, CONFERIR, situacao=DEVOLVIDA):
-            await _dizer(interaction, "Essa versão já foi resolvida ou trocada por uma mais nova.")
+            await dizer(interaction, "Essa versão já foi resolvida ou trocada por uma mais nova.")
             return
         divulgacao = await self.divulgacoes.buscar(id_)
         parceria = await self.propostas.buscar(divulgacao.parceria_id)
@@ -732,9 +732,9 @@ class Parcerias(commands.Cog):
         try:
             await ticket.send(view=criar_aviso(texto, titulo="✏️ Ajuste na divulgação"), allowed_mentions=_so(parceria.user_id))
         except (discord.HTTPException, AttributeError):
-            await _dizer(interaction, "Não consegui avisar no ticket.")
+            await dizer(interaction, "Não consegui avisar no ticket.")
             return
-        await _dizer(interaction, "Pedido enviado no ticket.")
+        await dizer(interaction, "Pedido enviado no ticket.")
 
     async def _trocar_previa(
         self, servidor: discord.Guild, canal_id: int | None, mensagem_id: int | None, texto: str
@@ -818,7 +818,7 @@ class Parcerias(commands.Cog):
         if not e_equipe(interaction.user) or not await self.propostas.avancar(
             id_, (TRIAGEM, EQUIPE), etapa=etapa, decidida_por=interaction.user.id
         ):
-            await _dizer(interaction, "Essa proposta já foi decidida ou encerrada.")
+            await dizer(interaction, "Essa proposta já foi decidida ou encerrada.")
             return
         parceria = await self.propostas.buscar(id_)
         titulo = "🎉 Parceria aprovada!" if aprovar else "Sobre a sua proposta"
@@ -854,7 +854,7 @@ class Parcerias(commands.Cog):
             if aprovar
             else "recusada e ticket encerrado"
         )
-        await _dizer(interaction, f"Parceria #{id_} {feito}." + ("" if entregue else " Não consegui avisar no ticket."))
+        await dizer(interaction, f"Parceria #{id_} {feito}." + ("" if entregue else " Não consegui avisar no ticket."))
 
     # Encerramento ----------------------------------------------------------------
     async def encerrar(self, parceria: Parceria, motivo: str) -> bool:
@@ -903,9 +903,9 @@ class Parcerias(commands.Cog):
     async def _apagar(self, interaction: discord.Interaction, parceria: Parceria) -> None:
         canal = interaction.guild.get_channel(parceria.channel_id)
         if parceria.aberta or canal is None:
-            await _dizer(interaction, "Encerre o atendimento antes de apagar o canal.")
+            await dizer(interaction, "Encerre o atendimento antes de apagar o canal.")
             return
-        await _dizer(interaction, "Apagando o canal.")
+        await dizer(interaction, "Apagando o canal.")
         try:
             await canal.delete(reason=f"Ticket de parceria apagado por {interaction.user.id}")
         except discord.HTTPException:
@@ -1033,12 +1033,6 @@ def _permissoes(
         if not cargo.is_default() and not cargo.managed and not cargo.permissions.administrator and _gerencia(cargo.permissions):
             permissoes[cargo] = discord.PermissionOverwrite(**falar)
     return permissoes
-
-
-async def _dizer(interaction: discord.Interaction, texto: str) -> None:
-    """Resposta que só quem clicou vê."""
-    enviar = interaction.followup.send if interaction.response.is_done() else interaction.response.send_message
-    await enviar(view=criar_aviso(texto), ephemeral=True, allowed_mentions=SEM_MENCOES)
 
 
 def _registrar_falha(tarefa: asyncio.Task) -> None:

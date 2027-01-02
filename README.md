@@ -64,7 +64,9 @@ roxybot/
       vantagensbooster.py   # painel de benefícios dos dois níveis
       notificarbooster.py   # mural, avisos de impulso e teste
       parcerias.py          # painel, tickets, decisão da equipe e prazos
-      storeclub.py          # vitrine, pedidos, cupons, registro e testes da loja
+      storeclub.py          # vitrine, pedidos, Pix e entrega
+      storeclub_gestao.py   # cupons, produtos e resumo das vendas
+      storeclub_testes.py   # comandos de teste da loja
       conversa.py           # quando ela responde, canais, chefes e teto de gasto
       moderacao.py          # pedidos, botões e fichas
       protecao.py           # spam, golpe e raid
@@ -82,6 +84,10 @@ roxybot/
       cartoes.py            # cartões, botões e formulários
       equipe.py             # cargos de vendas e quem administra
       dinheiro.py           # leitura e conta dos valores
+      efi.py                # conversa com a API Pix do Efí Bank
+      caixa.py              # confere pagamentos e derruba cobranças
+      qrcode.py             # imagem do QR Code
+      termos.py             # termos da loja
     parcerias/
       propostas.py          # dados e etapas no banco
       convites.py           # confere o convite no Discord
@@ -236,29 +242,80 @@ Sem o banner, o painel é publicado só com o texto e o comando avisa. Nesse cas
 
 ## Storeclub
 
-`!painel-storeclub` publica ou atualiza a vitrine. Se o banner faltar no Git, o painel sai sem imagem e a resposta avisa. Os textos ficam no topo de `cogs/storeclub.py`.
+`!painel-storeclub` publica ou atualiza a vitrine. Os textos ficam no topo de `cogs/storeclub.py`, e os termos em `loja/termos.py`.
 
-1. **Comprar** abre um formulário e cria um canal privado, visto por quem pediu, Vendedor, Chefe de Vendas, Sants, Queiroz e administradores. Cada pessoa tem um pedido aberto por vez.
-2. Um vendedor toca em **Assumir** e combina valor e pagamento. Depois de conferir o pagamento, **Confirmar compra** pede o valor e registra a venda.
-3. A pessoa pode avaliar a compra. **Apagar canal** só funciona depois do fim; a conversa fica salva em texto, sempre em um canal que o cliente não vê.
+1. **Comprar** abre um formulário, pede o aceite dos termos e cria um canal privado, visto por quem pediu, Vendedor, Chefe de Vendas, Sants, Queiroz e administradores.
+2. Um vendedor toca em **Assumir**, combina o valor e toca em **Gerar Pix**. O cliente recebe um QR Code só dele, que vence em 30 minutos.
+3. A Roxy pergunta ao banco a cada poucos segundos. Quando o dinheiro cai, ela confirma a compra, registra a venda e avisa a equipe.
+4. O vendedor entrega e toca em **Entreguei**. A pessoa pode avaliar. **Apagar canal** só funciona depois do fim, e a conversa fica salva em texto.
 
-Se ninguém assumir em 6 horas, a equipe é chamada mais uma vez. Canal apagado ou saída do servidor cancela o pedido e libera o cupom.
+### Segurança do dinheiro
+
+- Só o banco confirma um pagamento. Não existe botão, comando ou comprovante que faça isso, nem para Sants e Queiroz.
+- A Roxy compara valor, chave e número do Pix antes de liberar. Se algo não bate, ela não confirma e chama Sants e Queiroz na gerência.
+- O mesmo Pix nunca paga dois pedidos, e cada pagamento é anunciado uma vez só, mesmo com reinício ou deploy no meio.
+- Pix trocado, vencido ou de pedido cancelado é derrubado no banco. Se alguém pagar antes disso, a gerência é avisada para devolver.
+- A conta que recebe fica só no Railway. Ninguém troca a chave Pix pelo Discord.
+- Vendedor não cobra menos que o preço com cupom e vantagem de apoiador; só a chefia. O limite por pedido é R$ 1.000,00 (`MAXIMO_POR_PEDIDO`).
+- Chave ou código Pix mandado por outra pessoa no pedido gera um alerta para o cliente. Se veio da equipe, a gerência também é avisada.
+- Nome e CPF de quem paga vêm do banco e são ignorados: não são guardados nem vão para o log.
+- No modo de testes do banco, vendas reais ficam bloqueadas.
+
+A devolução é feita pelo app do Efí, por quem tem a conta. A Roxy percebe em até 6 horas e tira o valor do total. Ela não consegue enviar dinheiro.
+
+### Ligar o Efí Bank
+
+Quem faz isto é o dono da conta, no computador. **Nunca mande estes valores no Discord, no GitHub ou em conversas.**
+
+1. Abra a conta no Efí Bank e ative a verificação em duas etapas.
+2. Em **Pix → Minhas chaves**, cadastre uma chave **aleatória**.
+3. Em **API → Criar aplicação**, habilite a **API Pix** em produção e marque só `cob.write` e `cob.read`. Não marque `pix.send`.
+4. Copie o **Client ID** e o **Client Secret** de produção.
+5. Em **API → Meus certificados**, crie um certificado de **produção** e baixe o `.p12`. O Efí só deixa baixar uma vez.
+6. No PowerShell, troque o caminho e rode o comando abaixo. Ele copia o certificado em texto:
+
+   ```powershell
+   [Convert]::ToBase64String([IO.File]::ReadAllBytes("C:\caminho\certificado.p12")) | Set-Clipboard
+   ```
+
+7. No Railway, abra a Roxy → **Variables** e crie:
+
+   | Variável | Valor |
+   | --- | --- |
+   | `EFI_CLIENT_ID` | Client ID de produção |
+   | `EFI_CLIENT_SECRET` | Client Secret de produção |
+   | `EFI_CERTIFICADO` | O texto copiado no passo 6 |
+   | `EFI_CHAVE_PIX` | A chave aleatória |
+   | `LOJA_RESPONSAVEL` | Nome, CPF ou CNPJ, endereço e contato de quem vende. Aparece nos termos |
+
+8. Guarde o `.p12` em um lugar seguro e apague-o da pasta de downloads.
+9. Depois do deploy, use `!teste-pix`, `!teste-loja` e `!teste-pedido`.
+
+Para treinar sem dinheiro, use as credenciais e o certificado de **homologação** com `EFI_AMBIENTE=homologacao`. Nele, só `!teste-pedido` cobra, e o banco aprova sozinho valores até R$ 10,00.
+
+Se uma credencial vazar, apague a aplicação e o certificado no painel do Efí e crie outros.
+
+### Comandos
 
 | Comando | Quem usa | O que faz |
 | --- | --- | --- |
 | `!painel-storeclub` | Gerenciar Servidor ou chefia de vendas | Publica ou atualiza a vitrine e mostra o que falta |
-| `!painel-cupons` | Chefia de vendas | Painel para adicionar, remover e divulgar cupons, e para a lista de produtos. Use em um canal interno |
-| `!vendas [dias]` | Chefia de vendas | Total, vendedores, produtos e cupons do período |
-| `!teste-loja` | Chefia de vendas | Confere canais, permissões, cargos e banner |
+| `!painel-cupons` | Chefia de vendas | Painel de cupons e produtos. Use em um canal interno |
+| `!vendas [dias]` | Chefia de vendas | Total, vendedores, produtos, cupons e devoluções |
+| `!pedido número` | Chefia de vendas | Situação, termos aceitos e número do Pix no extrato |
+| `!teste-loja` | Chefia de vendas | Confere canais, permissões, cargos, banner e certificado |
+| `!teste-pix` | Chefia de vendas | Cria, consulta e cancela uma cobrança de R$ 0,01 no banco. Ninguém paga nada |
+| `!teste-pedido [CÓDIGO]` | Chefia de vendas | Abre um pedido de R$ 1,00. O Pix é de verdade; a venda não soma e o cupom volta |
 | `!teste-cupom CÓDIGO` | Chefia de vendas | Diz se o cupom funcionaria, sem gastar |
 | `!teste-venda` | Chefia de vendas | Envia um registro de exemplo |
-| `!teste-pedido [CÓDIGO]` | Chefia de vendas | Abre um pedido real marcado como teste: não chama a equipe, não soma nas vendas e devolve o cupom |
 
 Chefia de vendas é só Sants, Queiroz e o cargo `1588300683617116251`. Nem administradores entram, e a regra é conferida a cada clique.
 
+### Cupons
+
 Cada cupom vale uma vez por pessoa. Ele pode ter limite total, validade e ser secreto (funciona, mas não aparece no botão **Cupom**). Adicionar de novo o mesmo código atualiza; remover e criar outra vez libera o uso para todos. Os descontos de Booster e Contribuidor Premium aparecem no pedido para o vendedor, sem entrar sozinhos na conta.
 
-Permissões: Gerenciar canais, Gerenciar cargos, Usar emojis externos e, se os cargos de vendas não forem mencionáveis, Mencionar everyone.
+Permissões: Gerenciar canais, Gerenciar cargos, Gerenciar mensagens, Usar emojis externos e, se os cargos de vendas não forem mencionáveis, Mencionar everyone.
 
 ## Configurar no Discord
 

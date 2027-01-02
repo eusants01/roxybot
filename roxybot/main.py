@@ -19,9 +19,13 @@ from .cogs.relatorio import Relatorio
 from .cogs.saida import Saida
 from .cogs.setup import SetupCommands
 from .cogs.storeclub import Storeclub
+from .cogs.storeclub_gestao import StoreclubGestao
+from .cogs.storeclub_testes import StoreclubTestes
 from .cogs.vantagensbooster import VantagensBooster
 from .config import load_config
 from .database import Database
+from .loja.caixa import Caixa
+from .loja.efi import ConfigEfi, Efi, EfiErro
 
 # Em stdout: no Railway, tudo que sai em stderr aparece como erro.
 logging.basicConfig(
@@ -35,7 +39,9 @@ log = logging.getLogger("roxybot")
 
 
 class RoxyBot(commands.Bot):
-    def __init__(self, database: Database, prefix: str, openai_key: str = "") -> None:
+    def __init__(
+        self, database: Database, prefix: str, openai_key: str = "", efi: ConfigEfi | None = None, responsavel: str = ""
+    ) -> None:
         intents = discord.Intents.default()
         intents.members = True
         intents.message_content = True
@@ -50,6 +56,8 @@ class RoxyBot(commands.Bot):
         self.database = database
         self.prefixo = prefix
         self.openai_key = openai_key
+        self.efi = efi or ConfigEfi()
+        self.responsavel = responsavel
 
     async def setup_hook(self) -> None:
         boasvindas = BoasVindas(self.database)
@@ -65,7 +73,10 @@ class RoxyBot(commands.Bot):
         await self.add_cog(moderacao)
         await self.add_cog(Protecao(self, self.database, moderacao, boasvindas))
         await self.add_cog(Registro(self.database))
-        await self.add_cog(Storeclub(self, self.database))
+        caixa = abrir_caixa(self.database, self.efi)
+        await self.add_cog(Storeclub(self, self.database, caixa, self.responsavel))
+        await self.add_cog(StoreclubGestao(self, self.database, caixa))
+        await self.add_cog(StoreclubTestes(self, self.database, caixa, self.responsavel))
         await self.add_cog(Relatorio(self, self.database))
         conversa = Conversa(self, self.database, self.openai_key)
         await self.add_cog(conversa)
@@ -80,6 +91,17 @@ class RoxyBot(commands.Bot):
         )
 
 
+def abrir_caixa(database: Database, config: ConfigEfi) -> Caixa:
+    """Sem as credenciais do banco, a Roxy liga do mesmo jeito: só não cobra."""
+    try:
+        efi = Efi(config)
+    except EfiErro as erro:
+        log.warning("Pix da loja desligado. %s", erro)
+        return Caixa(database, None, str(erro))
+    log.info("Pix da loja ligado ao Efí Bank (%s).", config.ambiente)
+    return Caixa(database, efi)
+
+
 async def run_bot() -> None:
     config = load_config()
     if not config.discord_token:
@@ -89,7 +111,7 @@ async def run_bot() -> None:
 
     database = Database(config.database_url)
     await database.initialize()
-    bot = RoxyBot(database, config.command_prefix, config.openai_key)
+    bot = RoxyBot(database, config.command_prefix, config.openai_key, config.efi, config.responsavel)
     encerrar_com_sigterm()
     try:
         await bot.start(config.discord_token)
