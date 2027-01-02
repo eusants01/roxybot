@@ -10,6 +10,7 @@ from sqlalchemy import (
     Integer,
     String,
     Text,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -69,6 +70,29 @@ class PanelPublication(Base):
     )
 
 
+class StoreclubCouponUse(Base):
+    """Reserva e uso final de cupom Storeclub por pessoa e servidor."""
+
+    __tablename__ = "storeclub_coupon_uses"
+    __table_args__ = (
+        UniqueConstraint("guild_id", "user_id", "coupon_code", name="uq_storeclub_coupon_user"),
+        CheckConstraint("status IN ('reserved', 'redeemed', 'released')", name="ck_storeclub_coupon_status"),
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
+    coupon_code: Mapped[str] = mapped_column(String(32), nullable=False)
+    status: Mapped[str] = mapped_column(String(16), nullable=False, default="reserved", index=True)
+    ticket_channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now()
+    )
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
+    )
+
+
 class ModCaso(Base):
     """Pedido ou medida de moderação (ver moderacao/casos.py)."""
 
@@ -88,50 +112,6 @@ class ModCaso(Base):
     decidido_em: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
 
 
-class Parceria(Base):
-    """Proposta de parceria e seu ticket (ver parcerias/propostas.py)."""
-
-    __tablename__ = "parcerias"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
-    channel_id: Mapped[int] = mapped_column(BigInteger, nullable=False, unique=True)
-    user_id: Mapped[int] = mapped_column(BigInteger, nullable=False, index=True)
-    dados: Mapped[str] = mapped_column(Text, nullable=False)
-    etapa: Mapped[str] = mapped_column(String(20), nullable=False)
-    aberta: Mapped[bool] = mapped_column(Boolean, nullable=False, index=True)
-    # Conferência do convite e leitura da Roxy. Só a equipe vê.
-    verificacao: Mapped[str] = mapped_column(Text, nullable=False)
-    dossie: Mapped[str] = mapped_column(Text, nullable=False)
-    convite_servidor: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    cartao_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    assumida_por: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    decidida_por: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    respostas: Mapped[int] = mapped_column(Integer, nullable=False)
-    avisos: Mapped[int] = mapped_column(Integer, nullable=False)
-    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
-    ativo_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
-
-
-class Divulgacao(Base):
-    """Uma versão do texto de divulgação de um parceiro (ver parcerias/divulgacao.py)."""
-
-    __tablename__ = "parceria_divulgacoes"
-
-    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
-    parceria_id: Mapped[int] = mapped_column(Integer, nullable=False, index=True)
-    texto: Mapped[str] = mapped_column(Text, nullable=False)
-    link: Mapped[str] = mapped_column(Text, nullable=False)
-    # Onde o banner está no ticket.
-    banner_mensagem: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    banner_anexo: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    situacao: Mapped[str] = mapped_column(String(20), nullable=False)
-    # Onde está agora: a prévia da equipe ou, depois de publicada, a mensagem no canal de parceiros.
-    canal_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    mensagem_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
-
-
 # Tabelas da IA (ver ia/memoria.py). Os horários são segundos desde 1970.
 
 
@@ -142,14 +122,6 @@ class IAEstado(Base):
 
     guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     ligada: Mapped[bool] = mapped_column(Boolean, nullable=False)
-
-
-class IAFatoPublico(Base):
-    """Lembranças e ensinamentos que a Roxy também pode usar nos canais liberados."""
-
-    __tablename__ = "ia_fatos_publicos"
-
-    fato_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=False)
 
 
 class IAAjuste(Base):

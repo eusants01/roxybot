@@ -5,40 +5,22 @@ import re
 import discord
 
 from ..cogs import boasvindas, notificarbooster, presenca, saida, vantagensbooster
-from ..equipe import (
-    CANAL_PARCEIROS_ID,
-    CANAL_PARCERIAS_INFO_ID,
-    CANAL_PARCERIAS_PEDIR_ID,
-    CANAL_PARCERIAS_SOLICITACOES_ID,
-    CANAL_PARCERIAS_TEXTOS_ID,
-)
 
-MAX_EMOJIS = 30
-MAX_FIGURINHAS = 15
-# "emoji_1432" não diz nada a ela.
-SEM_NOME = re.compile(r"emoji_?\d+|\d+", re.IGNORECASE)
+MAX_EMOJIS = 60
+MAX_FIGURINHAS = 30
 
 
-def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]], *, publico: bool = False) -> str:
+def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]]) -> str:
     """Fatos garantidos pelo código, emojis do servidor e o que os chefes ensinaram."""
-    parcerias = (
-        f"- Parcerias: informações em <#{CANAL_PARCERIAS_INFO_ID}> e pedidos em <#{CANAL_PARCERIAS_PEDIR_ID}>. "
-        f"Os parceiros aparecem em <#{CANAL_PARCEIROS_ID}>.\n"
-    )
-    if not publico:
-        parcerias += (
-            f"- Parcerias, por dentro: a equipe decide as solicitações em <#{CANAL_PARCERIAS_SOLICITACOES_ID}> e libera os "
-            f"textos em <#{CANAL_PARCERIAS_TEXTOS_ID}>.\n"
-        )
     partes = [
         "# O QUE VOCÊ SABE DO CONNECT CLUB\n"
         "- Escreva canais como <#ID>, para virarem links.\n"
-        f"- Boas-vindas: <#{boasvindas.CANAL_ID}>. Você recebe quem chega. Despedidas: <#{saida.CANAL_ID}>.\n"
+        f"- Boas-vindas: <#{boasvindas.CANAL_ID}>. Você recebe quem chega, com banner e menção.\n"
+        f"- Despedidas: <#{saida.CANAL_ID}>.\n"
         f"- Sorteios: <#{boasvindas.CANAL_SORTEIOS_ID}>. Eventos: <#{boasvindas.CANAL_EVENTOS_ID}>.\n"
         f"- Mural de impulsos: <#{notificarbooster.CANAL_IMPULSOS_ID}>. Você agradece cada novo booster.\n"
         f"- Vantagens de booster: <#{vantagensbooster.CANAL_BENEFICIOS_ID}>.\n"
-        + parcerias
-        + f"- Você fica 24 horas na call <#{presenca.CANAL_VOZ_ID}>, sem ouvir nem falar.\n"
+        f"- Você fica 24 horas na call <#{presenca.CANAL_VOZ_ID}>, sem ouvir nem falar.\n"
         "- Seus comandos estão em `!ajuda-roxy`. Os de configuração pedem Gerenciar Servidor.",
         "# VANTAGENS DE APOIADOR (iguais às do painel)\n" + _vantagens(),
     ]
@@ -46,21 +28,16 @@ def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]], *, publ
         partes.append(
             "# O QUE SANTS E QUEIROZ TE ENSINARAM\n"
             "Informação oficial. Se conflitar com outra coisa, isto vale.\n"
-            + "\n".join(f"- {texto}" if publico else f"#{id_} {texto}" for id_, texto in ensinamentos)
-        )
-    elif publico:
-        partes.append(
-            "# REGRAS E DETALHES DO SERVIDOR\nVocê só sabe o que está acima. Perguntaram outra coisa? Diga que não sabe e indique a equipe."
+            + "\n".join(f"#{id_} {texto}" for id_, texto in ensinamentos)
         )
     else:
         partes.append(
             "# REGRAS E DETALHES DO SERVIDOR\n"
             "Ninguém te ensinou ainda. Se perguntarem, diga que não sabe e peça ao Sants ou ao Queiroz para te ensinar."
         )
-    # Só o nome: utils/texto.py troca pelo código, que gastaria cinco vezes mais.
-    emojis = [f":{emoji.name}:" for emoji in servidor.emojis if emoji.available and not SEM_NOME.fullmatch(emoji.name)]
+    emojis = [str(emoji) for emoji in servidor.emojis if emoji.available][:MAX_EMOJIS]
     if emojis:
-        partes.append("# EMOJIS DO SERVIDOR\n" + " ".join(emojis[:MAX_EMOJIS]))
+        partes.append("# EMOJIS DO SERVIDOR\n" + " ".join(emojis))
     figurinhas = [figurinha.name for figurinha in servidor.stickers if figurinha.available][:MAX_FIGURINHAS]
     if figurinhas:
         partes.append("# FIGURINHAS DO SERVIDOR\n" + ", ".join(figurinhas))

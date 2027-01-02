@@ -10,8 +10,8 @@ from ..utils.envio import PASTA_BANNERS, enviar_cartao
 
 # Canal padrão. O comando !configurar-boasvindas tem prioridade sobre ele.
 CANAL_ID = 1400513168673079388
-CANAL_REGRAS_ID = 1569743571513516042
-CANAL_BOOSTERS_ID = 1588280258669445274
+CANAL_SORTEIOS_ID = 1588279249222242485
+CANAL_EVENTOS_ID = 1588279267639300108
 
 # Placeholders: {user}, {user_name}, {server}, {member_count}
 TITULO = "<a:lucid_007:1588010275804684328> Boas-vindas ao Connect Club!"
@@ -23,8 +23,8 @@ Dá uma olhada nas **regras** e vem se apresentar no chat. \
 Pra quebrar o gelo, *o que você anda jogando?*"""
 
 DESTAQUES = (
-    (CANAL_REGRAS_ID, "<a:lucidanimed:1588288345748938935>", "Regras", "-# Leia as regras do servidor."),
-    (CANAL_BOOSTERS_ID, "<a:lucidanimed:1588288345748938935>", "Boosters", "-# Confira as oportunidades para boosters."),
+    (CANAL_SORTEIOS_ID, "`🎁`", "Sorteios", "-# Veja os prêmios, os prazos e como concorrer."),
+    (CANAL_EVENTOS_ID, "`📅`", "Eventos", "-# Confira a agenda dos próximos encontros."),
 )
 
 BANNER = PASTA_BANNERS / "boasvindas.png"

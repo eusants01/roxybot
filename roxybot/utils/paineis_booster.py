@@ -2,6 +2,7 @@
 
 import logging
 from collections.abc import Callable
+from pathlib import Path
 
 import discord
 
@@ -20,17 +21,18 @@ async def publicar_painel(
     criar_layout: Callable[[str], discord.ui.LayoutView],
     *,
     atualizar: bool,
+    banner: Path = BANNER_BOOSTERS,
 ) -> bool:
     """Publica o painel ou reaproveita o que já existe no canal.
 
     Com `atualizar=True`, edita a mensagem existente ou publica outra se ela foi
     apagada. Com `False`, publica só na primeira vez: se alguém apagar, não volta.
     """
-    if not BANNER_BOOSTERS.is_file():
-        log.error("Banner Booster não encontrado: %s", BANNER_BOOSTERS)
+    if not banner.is_file():
+        log.error("Banner de painel não encontrado: %s", banner)
         return False
 
-    url_banner = f"attachment://{BANNER_BOOSTERS.name}"
+    url_banner = f"attachment://{banner.name}"
     sem_mencoes = discord.AllowedMentions.none()
     try:
         id_salvo = await database.get_panel_message_id(canal.id)
@@ -39,7 +41,7 @@ async def publicar_painel(
                 existente = await canal.fetch_message(id_salvo)
                 if atualizar:
                     await existente.edit(
-                        attachments=[discord.File(BANNER_BOOSTERS)],
+                        attachments=[discord.File(banner)],
                         view=criar_layout(url_banner),
                         allowed_mentions=sem_mencoes,
                     )
@@ -51,7 +53,7 @@ async def publicar_painel(
 
         nova = await canal.send(
             view=criar_layout(url_banner),
-            file=discord.File(BANNER_BOOSTERS),
+            file=discord.File(banner),
             allowed_mentions=sem_mencoes,
         )
     except discord.HTTPException:

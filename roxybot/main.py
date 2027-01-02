@@ -17,6 +17,7 @@ from .cogs.protecao import Protecao
 from .cogs.registro import Registro
 from .cogs.relatorio import Relatorio
 from .cogs.saida import Saida
+from .cogs.storeclub import Storeclub
 from .cogs.setup import SetupCommands
 from .cogs.vantagensbooster import VantagensBooster
 from .config import load_config
@@ -68,6 +69,7 @@ class RoxyBot(commands.Bot):
         conversa = Conversa(self, self.database, self.openai_key)
         await self.add_cog(conversa)
         await self.add_cog(Parcerias(self, self.database, conversa))
+        await self.add_cog(Storeclub(self, self.database))
 
     async def on_ready(self) -> None:
         log.info(

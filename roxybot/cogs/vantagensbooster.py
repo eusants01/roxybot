@@ -30,7 +30,7 @@ def criar_painel_vantagens(imagem_url: str) -> discord.ui.LayoutView:
     cartao.add_item(discord.ui.Separator())
     cartao.add_item(
         discord.ui.TextDisplay(
-            "<@&1564125832350408795>\n"
+            "<@&1588236911095316700>\n"
             " <a:lucidanimed:1588288345748938935> Permissão para enviar **arquivos e links**.\n"
             " <a:lucidanimed:1588288345748938935> Uso de **figurinhas externas**.\n"
             " <a:lucidanimed:1588288345748938935> **25% de desconto** na compra de cargos.\n"
