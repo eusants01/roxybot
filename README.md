@@ -9,7 +9,71 @@ A Roxy recebe quem chega ao Connect Club, apresenta os sorteios e os eventos e s
 3. Confira as permissões abaixo e reinicie uma única instância da Roxy com `python -m roxybot`.
 4. Use `!teste-boasvindas` e `!teste-saida` para conferir os cartões nos respectivos canais. Esses comandos publicam mensagens de verdade.
 
-Os textos personalizados continuam valendo. Para voltar aos textos desta versão, use `!texto-boasvindas padrão` ou `!texto-saida padrão`. Cada comando substitui apenas a personalização correspondente no servidor atual.
+Os textos personalizados continuam valendo.
+
+## Onde editar cada coisa
+
+**Pelo Discord, sem deploy:** use `!editar`, escolha a mensagem, toque em **Editar** e salve. A Roxy mostra a prévia e atualiza o painel publicado na hora. **Voltar ao original** desfaz. O comando é de quem tem **Gerenciar Servidor**, do Sants e do Queiroz.
+
+- Emoji do servidor: escreva `:nome:`. Canal: escreva `#nome-do-canal`.
+- Campo vazio volta ao texto original. Um `-` sozinho esconde a parte.
+- Algumas mensagens trocam palavras entre chaves, como `{user}`. Se uma estiver errada, a Roxy avisa e não perde o que você escreveu.
+
+**Pelo código:** os textos ficam no topo de cada arquivo, entre `TEXTOS PARA EDITAR` e `FIM DOS TEXTOS`. O que foi salvo com `!editar` tem prioridade sobre o arquivo.
+
+| O que mudar | Arquivo |
+| --- | --- |
+| Boas-vindas e seus botões | `roxybot/cogs/boasvindas.py` |
+| Saída | `roxybot/cogs/saida.py` |
+| Painel de vantagens | `roxybot/cogs/vantagensbooster.py` |
+| Mural e aviso de impulso | `roxybot/cogs/notificarbooster.py` |
+| Painel de parcerias | `roxybot/cogs/parcerias.py` |
+| Vitrine da loja | `roxybot/cogs/storeclub.py` |
+| Termos da loja (só pelo código) | `roxybot/loja/termos.py` |
+| Suporte: painel, ticket, menu e perguntas | `roxybot/suporte/mensagens.py` |
+| Status do perfil | `roxybot/cogs/presenca.py` |
+| Personalidade da Roxy | `roxybot/ia/personalidade.py` |
+| Canais, Sants, Queiroz e gerência | `roxybot/equipe.py` |
+| Banners | `assets/banners/` |
+
+## Enquetes
+
+- `!enquete` abre um formulário com pergunta, opções, duração, canal e respostas múltiplas.
+- `!enquete Pergunta | opção 1 | opção 2` publica no próprio canal, por 1 dia.
+- Também dá para pedir na conversa: "Roxy, faz uma enquete sobre o próximo evento no canal tal".
+- `!encerrar-enquete` fecha antes do tempo. Responda à enquete ou use sozinho para fechar a última dela no canal.
+
+Só cria quem pode **Gerenciar mensagens** no canal de destino. A Roxy precisa da permissão **Criar enquetes**. São enquetes nativas: o Discord não permite juntá-las com Componentes V2, e ele mesmo publica o resultado no fim.
+
+## Central de Suporte
+
+O painel de Componentes V2 usa o banner **Linha Direta**. O menu tem **Suporte**, **Denúncias**, **Pagamentos** e **Outros**. Cada opção abre um formulário próprio com duas perguntas. Parcerias continua no painel que já existia.
+
+### Ativação e equipe
+
+1. Atualize o projeto e reinicie a Roxy, preservando o ambiente e o banco. As tabelas de suporte são criadas na inicialização.
+2. No canal de suporte, confira se a Roxy consegue ver o canal e o histórico, enviar mensagens, inserir links e anexar arquivos. Na categoria, confira também **Gerenciar canais** e **Gerenciar cargos** para criar os canais privados e configurar o acesso. Com **Gerenciar mensagens**, a Roxy apaga os comandos de configuração. Para receber alertas, os cargos precisam aceitar menções ou a Roxy precisa de permissão para mencioná-los.
+3. Em um canal de gestão, use `!editar-suporte`. Em **Definir equipe**, escolha até cinco cargos de confiança. Eles terão acesso aos próximos tickets de **todas** as categorias, inclusive denúncias e pagamentos. Apenas administradores, Sants e Queiroz podem definir esses cargos. A seleção não muda o acesso aos tickets que já estão abertos.
+4. Use `!painel-suporte` em qualquer canal do servidor. A Roxy publica em `1588738566945513575` e guarda o ID da mensagem. Repetir o comando atualiza a mesma mensagem. Se ela tiver sido apagada, a Roxy cria outra. Reiniciar o bot por si só não publica o painel.
+
+A publicação e a edição de textos estão disponíveis para quem tem **Gerenciar servidor**, para os administradores e para os responsáveis cadastrados em `CHEFES`. Sem cargos selecionados, o atendimento cabe aos administradores e aos responsáveis. O solicitante sempre tem acesso ao próprio canal. O destino do painel está em `CANAL_SUPORTE_ID` em `roxybot/equipe.py`.
+
+### Como editar as duas mensagens
+
+Use `!editar` e escolha o painel ou o ticket, ou `!editar-suporte`, que também define a equipe. O painel muda na hora. O ticket vale para os próximos; em um já aberto, use **Gerenciar → Atualizar cartão**.
+
+- No painel, `{servidor}` exibe o nome do servidor e `{categorias}` monta a lista de assuntos.
+- No ticket, mantenha `{usuario}`, `{protocolo}`, `{responsavel}`, `{etapa}` e `{respostas}`. Também estão disponíveis `{icone}`, `{categoria}`, `{servidor}`, `{equipe}` e `{orientacao}`.
+- As opções do menu, as perguntas dos formulários e os nomes dos botões ficam em `roxybot/suporte/mensagens.py`.
+
+### Dentro do ticket
+
+A Roxy cria um canal privado na mesma categoria do painel, envia o banner **Sinal Noturno** e exibe o protocolo, o solicitante, o responsável, a etapa, a equipe e as respostas. Cada pessoa pode ter um ticket aberto por categoria. Uma nova tentativa indica o canal já aberto. O menu e os controles do cartão continuam funcionando depois de reiniciar a Roxy.
+
+- **Assumir** registra quem está atendendo e atualiza a etapa.
+- **Chamar Equipe** avisa os cargos configurados ou, na ausência deles, os responsáveis disponíveis. O solicitante também pode usar este botão. Há um intervalo de cinco minutos entre chamadas por ticket.
+- **Gerenciar** permite aguardar o membro, retomar o atendimento, devolver o ticket à fila, atualizar o cartão e baixar uma cópia privada das primeiras 1.000 mensagens em TXT. A cópia inclui os nomes dos anexos. Para guardar os arquivos originais, baixe-os à parte.
+- **Fechar** pede confirmação à equipe. A confirmação apaga o canal e limpa as respostas do formulário no banco. Para guardar a conversa, use **Gerenciar → Baixar conversa** antes de confirmar.
 
 ## Canais do Connect Club
 
@@ -22,6 +86,7 @@ Os textos personalizados continuam valendo. Para voltar aos textos desta versão
 | Mural de impulsos | `1588246830645383360` | Mostra o banner e avisa cada novo impulso, também com o banner. |
 | Gerência | `1569747324840841436` | Canal onde a Roxy conversa no modo completo. |
 | Benefícios Booster | `1588280258669445274` | Recebe o painel de vantagens enviado por `!painel-vantagens`. |
+| Central de Suporte | `1588738566945513575` | Painel de atendimento e acesso aos formulários privados. |
 | Informações de parceria | `1588003687245025382` | Publica benefícios e requisitos oficiais da parceria. |
 | Solicitar parceria | `1588004311349207134` | Recebe o painel V2 e abre tickets privados. |
 | Solicitações de parceria | `1588453817316278304` | Interno. Recebe o cartão de cada proposta, os avisos e as conversas encerradas. |
@@ -29,6 +94,7 @@ Os textos personalizados continuam valendo. Para voltar aos textos desta versão
 | Parceiros | `1588004802003083364` | Recebe a divulgação que a equipe liberou. |
 | Storeclub | `1588296527086878912` | Vitrine da loja. Os pedidos abrem na categoria `1588296145371791420`. |
 | Registro de vendas | `1588718524753379561` | Interno. Recebe cada venda, cancelamento e mudança de cupom ou produto. |
+| Comprovantes | `1588765538128236665` | Interno. Um comprovante por venda paga, atualizado na entrega e na devolução. |
 | Promoções | `1588313446166953984` | Recebe um cupom só quando a chefia toca em **Divulgar cupom**. |
 | Avaliações | `1588313371500085359` | Recebe a nota e o comentário de quem comprou. |
 
@@ -54,6 +120,8 @@ roxybot/
       boasvindas.png
       saida.png
       boosters.jpg          # vantagens, mural e avisos de impulso
+      suporte_painel.png   # Linha Direta, na central
+      suporte_ticket.png   # Sinal Noturno, nos canais privados
       parcerias.png         # painel de solicitação de parceria
       storeclub.png         # vitrine da loja e pedidos
   roxybot/
@@ -63,6 +131,7 @@ roxybot/
       presenca.py           # call e status rotativo
       vantagensbooster.py   # painel de benefícios dos dois níveis
       notificarbooster.py   # mural, avisos de impulso e teste
+      suporte.py            # painel, abertura e atendimento em canais privados
       parcerias.py          # painel, tickets, decisão da equipe e prazos
       storeclub.py          # vitrine, pedidos, Pix e entrega
       storeclub_gestao.py   # cupons, produtos e resumo das vendas
@@ -72,8 +141,11 @@ roxybot/
       protecao.py           # spam, golpe e raid
       registro.py           # mensagens apagadas, punições e cargos
       relatorio.py          # resumo semanal
+      editor.py             # !editar: muda os textos pelo Discord
+      enquetes.py           # enquetes nativas do Discord
       erros.py              # resposta para qualquer erro de comando
       setup.py              # configuração e comandos gerais
+    textos.py               # textos editáveis: guarda, confere e completa
     equipe.py               # IDs da gerência, do Sants e do Queiroz
     moderacao/
       deteccao.py           # reconhece spam, golpe e raid
@@ -88,6 +160,10 @@ roxybot/
       caixa.py              # confere pagamentos e derruba cobranças
       qrcode.py             # imagem do QR Code
       termos.py             # termos da loja
+    suporte/
+      mensagens.py          # textos das mensagens, menu, perguntas e símbolos
+      cartoes.py            # painel, formulários e botões
+      banco.py              # configurações e atendimentos
     parcerias/
       propostas.py          # dados e etapas no banco
       convites.py           # confere o convite no Discord
@@ -113,7 +189,7 @@ roxybot/
     main.py                 # inicialização do bot
 ```
 
-Todas as mensagens usam **Componentes V2** (`LayoutView`). Para responder a um comando, chame `responder()` de `utils/componentes.py`.
+Todas as mensagens usam **Componentes V2** (`LayoutView`), menos as enquetes, que o Discord não aceita nesse formato. Para criar uma mensagem editável, declare uma `Mensagem` no cog e devolva-a em `editaveis()`: ela aparece sozinha no `!editar`. Para responder a um comando, chame `responder()` de `utils/componentes.py`.
 
 Os banners ficam somente em `assets/banners/`, na raiz do projeto. O `boosters.jpg` aparece no painel de vantagens, no mural e em cada aviso de impulso. Se trocar a extensão de um banner, atualize também o nome no código: `BANNER_BOOSTERS` em `utils/paineis_booster.py` ou `BANNER` em `cogs/boasvindas.py` e `cogs/saida.py`. O Railway só consegue usar os arquivos incluídos no Git e enviados no deploy; confirme que o banner novo não aparece como arquivo não rastreado antes de publicar.
 
@@ -236,13 +312,13 @@ Permissões na categoria do painel: **Gerenciar canais**, **Gerenciar cargos**, 
 
 O painel e os cartões usam Componentes V2. A imagem precisa estar em `assets/banners/parcerias.png` na raiz do projeto. O comando `!painel-parcerias` atualiza a publicação registrada no banco em vez de criar painéis duplicados.
 
-Para personalizar o painel, edite o bloco `EDIÇÃO DO PAINEL DE PARCERIAS` no topo de `roxybot/cogs/parcerias.py`. Nele ficam `PAINEL_TITULO`, `PAINEL_SUBTITULO`, `PAINEL_BLOCOS` (cada item vira uma seção), `PAINEL_BOTAO_TEXTO`, `PAINEL_BOTAO_EMOJI` e `PAINEL_COR`. O nome do banner fica logo acima do bloco, e os canais ficam em `roxybot/equipe.py`.
+Para personalizar o painel, use `!editar` ou o topo de `roxybot/cogs/parcerias.py`. Os canais ficam em `roxybot/equipe.py`.
 
 Sem o banner, o painel é publicado só com o texto e o comando avisa. Nesse caso, confirme que `assets/banners/parcerias.png` foi adicionado ao Git. Um arquivo que existe apenas no computador e aparece como não rastreado não chega ao Railway.
 
 ## Storeclub
 
-`!painel-storeclub` publica ou atualiza a vitrine. Os textos ficam no topo de `cogs/storeclub.py`, e os termos em `loja/termos.py`.
+`!painel-storeclub` publica ou atualiza a vitrine. Os textos mudam com `!editar` ou no topo de `cogs/storeclub.py`, e os termos ficam em `loja/termos.py`.
 
 1. **Comprar** abre um formulário, pede o aceite dos termos e cria um canal privado, visto por quem pediu, Vendedor, Chefe de Vendas, Sants, Queiroz e administradores.
 2. Um vendedor toca em **Assumir**, combina o valor e toca em **Gerar Pix**. O cliente recebe um QR Code só dele, que vence em 30 minutos.
@@ -260,6 +336,8 @@ Sem o banner, o painel é publicado só com o texto e o comando avisa. Nesse cas
 - Chave ou código Pix mandado por outra pessoa no pedido gera um alerta para o cliente. Se veio da equipe, a gerência também é avisada.
 - Nome e CPF de quem paga vêm do banco e são ignorados: não são guardados nem vão para o log.
 - No modo de testes do banco, vendas reais ficam bloqueadas.
+
+Cada venda paga gera um comprovante em `1588765538128236665`, com cliente, produto, vendedor, valores, datas, número do Pix e cobrança. Se os membros enxergarem esse canal, ele sai resumido, sem os códigos do banco.
 
 A devolução é feita pelo app do Efí, por quem tem a conta. A Roxy percebe em até 6 horas e tira o valor do total. Ela não consegue enviar dinheiro.
 
@@ -303,11 +381,12 @@ Se uma credencial vazar, apague a aplicação e o certificado no painel do Efí 
 | `!painel-cupons` | Chefia de vendas | Painel de cupons e produtos. Use em um canal interno |
 | `!vendas [dias]` | Chefia de vendas | Total, vendedores, produtos, cupons e devoluções |
 | `!pedido número` | Chefia de vendas | Situação, termos aceitos e número do Pix no extrato |
+| `!comprovante número` | Chefia de vendas | Envia de novo o comprovante de uma venda |
 | `!teste-loja` | Chefia de vendas | Confere canais, permissões, cargos, banner e certificado |
 | `!teste-pix` | Chefia de vendas | Cria, consulta e cancela uma cobrança de R$ 0,01 no banco. Ninguém paga nada |
 | `!teste-pedido [CÓDIGO]` | Chefia de vendas | Abre um pedido de R$ 1,00. O Pix é de verdade; a venda não soma e o cupom volta |
 | `!teste-cupom CÓDIGO` | Chefia de vendas | Diz se o cupom funcionaria, sem gastar |
-| `!teste-venda` | Chefia de vendas | Envia um registro de exemplo |
+| `!teste-venda` | Chefia de vendas | Envia um registro e um comprovante de exemplo |
 
 Chefia de vendas é só Sants, Queiroz e o cargo `1588300683617116251`. Nem administradores entram, e a regra é conferida a cada clique.
 
@@ -335,9 +414,7 @@ Os comandos de configuração e teste pedem a permissão **Gerenciar Servidor**.
 
 ## Personalizar as mensagens
 
-Para mudar o padrão, edite `CANAL_ID`, `TITULO` e `MENSAGEM` no topo de `roxybot/cogs/boasvindas.py` ou `roxybot/cogs/saida.py`. Os IDs e as descrições dos dois destaques ficam em `boasvindas.py`.
-
-Para personalizar só um servidor, use `!texto-boasvindas <texto>` ou `!texto-saida <texto>`. O texto pode ter até 1.200 caracteres e incluir os seguintes campos.
+Use `!editar`. Os atalhos `!texto-boasvindas <texto>` e `!texto-saida <texto>` mudam só o corpo da mensagem, e `padrão` no lugar do texto volta ao original. Nas boas-vindas, na saída e no aviso de impulso, dá para usar estes campos:
 
 | Campo | Resultado |
 | --- | --- |
@@ -345,6 +422,7 @@ Para personalizar só um servidor, use `!texto-boasvindas <texto>` ou `!texto-sa
 | `{user_name}` | Nome exibido, sem menção. |
 | `{server}` | Nome do servidor. |
 | `{member_count}` | Quantidade atual de membros. |
+| `{quando}` | Há quanto tempo foi o impulso. Só no aviso de impulso. |
 
 ## Rodar localmente no VS Code
 
@@ -369,15 +447,18 @@ O `.env` está no `.gitignore` e não deve ser enviado ao GitHub. No Railway, ca
 
 Na primeira inicialização, o bot cria as tabelas necessárias no banco.
 
-- `guild_settings`: canal de entrada, canal de saída e textos personalizáveis por servidor.
+- `guild_settings`: canal de entrada, canal de saída por servidor.
+- `textos_editados`: o que foi mudado com `!editar`.
 - `member_events`: registros de entrada e saída com servidor, membro, nome exibido e horário.
 - `mod_casos`: pedidos e medidas de moderação, com quem pediu e quem decidiu.
+- `suporte_centrais` guarda o painel de suporte e os cargos de cada servidor.
+- `suporte_atendimentos` guarda os protocolos, canais, etapas, atribuições e respostas de tickets ativos.
 - `parcerias`: propostas, etapa, conferência do convite, leitura da Roxy e quem decidiu.
 - `parceria_divulgacoes`: cada versão do texto de divulgação e onde ela foi publicada.
 - `ia_*`: memória, vínculos, ensinamentos, lembretes e gastos da conversa.
 - `panel_publications`: IDs das mensagens fixas de apoio, para impedir que os painéis se repitam após reinícios.
 
-Os textos padrão ficam nos cogs. Os campos `welcome_template` e `leave_template` guardam as personalizações por servidor. Na inicialização, o bot limpa os textos padrão de versões anteriores e preserva os personalizados.
+Os textos originais ficam nos arquivos. Na primeira vez que esta versão liga, o que estava em `welcome_template` e `leave_template` passa para `textos_editados`.
 
 ## Testes locais
 

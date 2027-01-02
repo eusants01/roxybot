@@ -145,6 +145,8 @@ class Protecao(commands.Cog):
         if not self._primeira_vez(("abuso", servidor.id, autor.id)):
             return
         trecho = discord.utils.escape_markdown(mensagem.content or "(só anexo)")[:400]
+        if (suporte := self.bot.get_cog("Suporte")) and suporte.e_ticket(mensagem.channel.id):
+            trecho = "(conteúdo de atendimento privado omitido)"
         entrou = f"<t:{int(autor.joined_at.timestamp())}:R>" if autor.joined_at else "há tempo desconhecido"
         texto = (
             f"<@{autor.id}> (`{autor.name}`, `{autor.id}`) {abuso.motivo} em {mensagem.channel.mention}.\n"

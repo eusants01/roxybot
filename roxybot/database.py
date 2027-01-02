@@ -6,12 +6,13 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker, create_async_engine
 
-from .models import Base, GuildSettings, MemberEvent, PanelPublication
+from .models import Base, GuildSettings, MemberEvent, PanelPublication, TextoEditado
+from .textos import Textos
 
 log = logging.getLogger(__name__)
 
 # SHA-256 dos textos padrão que versões anteriores gravavam no banco.
-# Quem ainda tem um deles volta a usar a MENSAGEM do cog; textos personalizados ficam.
+# Quem ainda tem um deles volta a usar o texto do arquivo; textos personalizados ficam.
 PADROES_ANTIGOS = {
     "3eb70ab512718445d839168f3f71a3ec65b9280cdb0ce801d30380d232211c13",  # boas-vindas
     "138d94fa561f890b3f5cd7604c7af414d036e368c20740747e766884706e73c2",  # boas-vindas, 1ª versão
@@ -27,20 +28,24 @@ class Database:
             pool_pre_ping=True,
         )
         self.sessions = async_sessionmaker(self.engine, expire_on_commit=False)
+        self.textos = Textos(self.sessions)
 
     async def initialize(self) -> None:
         async with self.engine.begin() as connection:
             await connection.run_sync(Base.metadata.create_all)
-        await self._limpar_padroes_antigos()
+        await self._mudar_textos_antigos()
+        await self.textos.carregar()
 
-    async def _limpar_padroes_antigos(self) -> None:
-        async with self.sessions() as session:
+    async def _mudar_textos_antigos(self) -> None:
+        """Leva o que foi salvo com !texto-boasvindas e !texto-saida para onde o !editar guarda, uma vez só."""
+        async with self.sessions.begin() as session:
             for settings in await session.scalars(select(GuildSettings)):
-                if e_padrao_antigo(settings.welcome_template):
-                    settings.welcome_template = ""
-                if e_padrao_antigo(settings.leave_template):
-                    settings.leave_template = ""
-            await session.commit()
+                for chave, texto in (("boasvindas", settings.welcome_template), ("saida", settings.leave_template)):
+                    if texto and not e_padrao_antigo(texto):
+                        novo = TextoEditado(guild_id=settings.guild_id, mensagem=chave, campo="mensagem", texto=texto)
+                        if await session.get(TextoEditado, (settings.guild_id, chave, "mensagem")) is None:
+                            session.add(novo)
+                settings.welcome_template = settings.leave_template = ""
 
     async def close(self) -> None:
         await self.engine.dispose()

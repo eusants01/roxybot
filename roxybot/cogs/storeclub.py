@@ -10,8 +10,16 @@ import discord
 from discord.ext import commands, tasks
 
 from ..database import Database
-from ..equipe import CANAL_AVALIACOES_ID, CANAL_GERENCIA_ID, CANAL_LOJA_ID, CANAL_VENDAS_ID, CATEGORIA_LOJA_ID, CHEFES
-from ..loja.banco import ABERTO, ANDAMENTO, CANCELADO, CONCLUIDO, DEVOLVIDO, PAGO, Loja
+from ..equipe import (
+    CANAL_AVALIACOES_ID,
+    CANAL_COMPROVANTES_ID,
+    CANAL_GERENCIA_ID,
+    CANAL_LOJA_ID,
+    CANAL_VENDAS_ID,
+    CATEGORIA_LOJA_ID,
+    CHEFES,
+)
+from ..loja.banco import ABERTO, ANDAMENTO, CANCELADO, CONCLUIDO, DEVOLVIDO, PAGO, VENDIDO, Loja
 from ..loja.caixa import SUSPEITO as PAGAMENTO_SUSPEITO
 from ..loja.caixa import VIVAS, Achado, Caixa
 from ..loja.cartoes import (
@@ -23,6 +31,7 @@ from ..loja.cartoes import (
     FormularioValor,
     cartao,
     cartao_avaliacao,
+    cartao_comprovante,
     cartao_consulta,
     cartao_encerrado,
     cartao_pago,
@@ -50,7 +59,8 @@ from ..loja.qrcode import qrcode
 from ..loja.termos import TITULO as TERMOS_TITULO
 from ..loja.termos import texto_dos_termos, versao_de
 from ..models import LojaPagamento, LojaPedido
-from ..utils.componentes import COR_ROXY, criar_aviso, dizer, responder
+from ..textos import Campo, Editavel, Mensagem
+from ..utils.componentes import criar_aviso, criar_painel, dizer, responder
 from ..utils.envio import PASTA_BANNERS, buscar_canal
 from ..utils.membros import simplificar
 from ..utils.paineis_booster import publicar_painel
@@ -58,26 +68,45 @@ from ..utils.transcricao import transcrever
 
 log = logging.getLogger(__name__)
 
-# ─── TEXTOS EDITÁVEIS DA STORECLUB (os termos ficam em loja/termos.py) ───────────────────────────────────────
+# ─── TEXTOS PARA EDITAR ──────────────────────────────────────────────────
+# Dá para mudar por aqui ou no Discord, com !editar. O que for salvo por lá tem prioridade.
+# Os termos ficam em loja/termos.py.
 BANNER_STORECLUB = PASTA_BANNERS / "storeclub.png"
 
-PAINEL_TITULO = "<a:emoji_1432:1588288343521763451> STORECLUB"
-PAINEL_SUBTITULO = "-# Sua próxima descoberta começa aqui."
-# Cada bloco vira uma seção, separada por uma linha.
-PAINEL_BLOCOS = (
-    "<a:lucidanimed:1588288345748938935> Explore a vitrine do **Connect Club** e encontre algo com a sua cara.",
-    "**Como comprar**\n"
-    "<a:lucidanimed:1588288345748938935> Toque em **Comprar** para enviar um pedido privado à equipe.\n"
-    "<a:lucidanimed:1588288345748938935> Toque em **Cupom** para consultar os descontos ativos.",
-)
+PAINEL_TITULO = """\
+## <a:emoji_1432:1588288343521763451> STORECLUB
+-# Sua próxima descoberta começa aqui."""
+
+PAINEL_APRESENTACAO = """\
+<a:lucidanimed:1588288345748938935> Explore a vitrine do **Connect Club** e encontre algo com a sua cara."""
+
+PAINEL_COMO = """\
+**Como comprar**
+<a:lucidanimed:1588288345748938935> Toque em **Comprar** para enviar um pedido privado à equipe.
+<a:lucidanimed:1588288345748938935> Toque em **Cupom** para consultar os descontos ativos."""
+
 PAINEL_NOTA = "-# Cada cupom pode ser usado uma vez por pessoa."
-PAINEL_COR = COR_ROXY
 
 BOTAO_COMPRAR_TEXTO = "Comprar"
 BOTAO_COMPRAR_EMOJI = "<:bolsadedinheiro:1588743597161709621>"
 BOTAO_CUPOM_TEXTO = "Cupom"
 BOTAO_CUPOM_EMOJI = "<:pureza_g:1588743598742966393>"
 FORMULARIO_TITULO = "Pedido de compra"
+# ─── FIM DOS TEXTOS ──────────────────────────────────────────────────────
+
+TEXTOS = Mensagem(
+    chave="storeclub",
+    nome="Storeclub",
+    icone="🛍️",
+    descricao="A vitrine da loja",
+    campos={
+        "titulo": Campo("Título", PAINEL_TITULO, obrigatorio=True, maximo=500),
+        "apresentacao": Campo("Apresentação", PAINEL_APRESENTACAO),
+        "como": Campo("Como comprar", PAINEL_COMO),
+        "extra": Campo("Bloco extra", "", "Opcional. Bom para avisar uma promoção."),
+        "nota": Campo("Nota do rodapé", PAINEL_NOTA, maximo=500),
+    },
+)
 
 # Pedido que ninguém assumiu, ou que foi pago e não entregue, depois deste tempo: a equipe é chamada mais uma vez.
 COBRAR_EQUIPE = 6 * 3600
@@ -102,18 +131,10 @@ PARECE_CHAVE = re.compile(
 SEM_MENCOES = discord.AllowedMentions.none()
 
 
-def painel_da_loja(imagem_url: str | None, *, com_produtos: bool = False, emojis: bool = True) -> discord.ui.LayoutView:
+def painel_da_loja(
+    imagem_url: str | None, *, com_produtos: bool = False, emojis: bool = True, textos: dict[str, str] | None = None
+) -> discord.ui.LayoutView:
     """Mesmo desenho dos painéis de booster e parcerias."""
-    caixa = discord.ui.Container(accent_color=PAINEL_COR)
-    if imagem_url:
-        banner = discord.MediaGalleryItem(imagem_url, description="Roxy apresenta a vitrine Storeclub")
-        caixa.add_item(discord.ui.MediaGallery(banner))
-    caixa.add_item(discord.ui.TextDisplay(f"## {PAINEL_TITULO}\n{PAINEL_SUBTITULO}"))
-    for bloco in PAINEL_BLOCOS:
-        caixa.add_item(discord.ui.Separator())
-        caixa.add_item(discord.ui.TextDisplay(bloco))
-    caixa.add_item(discord.ui.Separator())
-    caixa.add_item(discord.ui.TextDisplay(PAINEL_NOTA))
     botoes = [
         BotaoLoja("comprar", rotulo=BOTAO_COMPRAR_TEXTO, icone=BOTAO_COMPRAR_EMOJI if emojis else ""),
         BotaoLoja("cupom", rotulo=BOTAO_CUPOM_TEXTO, icone=BOTAO_CUPOM_EMOJI if emojis else ""),
@@ -121,8 +142,9 @@ def painel_da_loja(imagem_url: str | None, *, com_produtos: bool = False, emojis
     if com_produtos:
         botoes.append(BotaoLoja("produtos"))
     botoes.append(BotaoLoja("termos"))
-    caixa.add_item(discord.ui.ActionRow(*botoes))
-    return discord.ui.LayoutView(timeout=None).add_item(caixa)
+    return criar_painel(
+        *(textos or TEXTOS.originais).values(), imagem_url=imagem_url, descricao="Roxy apresenta a vitrine Storeclub", botoes=botoes
+    )
 
 
 class Storeclub(commands.Cog):
@@ -166,12 +188,23 @@ class Storeclub(commands.Cog):
         return self._dinheiro.setdefault(pedido_id, asyncio.Lock())
 
     # Vitrine ---------------------------------------------------------------------
+    def editaveis(self) -> tuple[Editavel, ...]:
+        return (Editavel(TEXTOS, lambda pessoa, textos: painel_da_loja(None, textos=textos), self._republicar),)
+
+    async def _republicar(self, servidor: discord.Guild) -> str:
+        if await self.database.get_panel_message_id(CANAL_LOJA_ID) is None:
+            return "Use `!painel-storeclub` para publicar."
+        canal = await buscar_canal(servidor, CANAL_LOJA_ID)
+        if canal is not None and await self.publicar_vitrine(canal):
+            return f"A vitrine em <#{CANAL_LOJA_ID}> já foi atualizada."
+        return f"Não consegui atualizar <#{CANAL_LOJA_ID}>. Use `!teste-loja` para ver o que falta."
+
     async def publicar_vitrine(self, canal: discord.TextChannel | discord.Thread) -> bool:
-        com_produtos = bool(await self.loja.produtos(canal.guild.id))
+        com_produtos, textos = bool(await self.loja.produtos(canal.guild.id)), self.database.textos.de(canal.guild.id, TEXTOS)
         async with self._vitrine:
             # O Discord recusa a mensagem inteira se um emoji de botão foi apagado: aí vão os comuns.
             for emojis in (True, False):
-                layout = partial(painel_da_loja, com_produtos=com_produtos, emojis=emojis)
+                layout = partial(painel_da_loja, com_produtos=com_produtos, emojis=emojis, textos=textos)
                 if await publicar_painel(canal, self.database, layout, atualizar=True, banner=BANNER_STORECLUB):
                     return True
         return False
@@ -610,6 +643,7 @@ class Storeclub(commands.Cog):
                 await vendas.send(view=cartao_registro(pedido, pagamento), allowed_mentions=SEM_MENCOES)
         except discord.HTTPException:
             log.exception("Não consegui registrar a venda %s", id_)
+        await self.emitir_comprovante(servidor, id_)
         if canal is None:
             await self._alertar(f"O pedido **#{id_}** foi pago, mas o canal dele não existe mais. Falem com <@{pedido.user_id}> para entregar.")
             return
@@ -617,7 +651,7 @@ class Storeclub(commands.Cog):
         await self._atualizar_cartao(servidor, id_)
         try:
             await canal.send(
-                view=cartao_pago(pedido),
+                view=cartao_pago(pedido, pagamento),
                 allowed_mentions=discord.AllowedMentions(
                     everyone=False, roles=[discord.Object(CARGO_VENDEDOR_ID)] if not pedido.teste else False,
                     users=[discord.Object(pedido.user_id), discord.Object(pedido.vendedor_id or 0)],
@@ -625,6 +659,32 @@ class Storeclub(commands.Cog):
             )
         except discord.HTTPException:
             log.exception("Não consegui avisar o pagamento do pedido %s", id_)
+
+    async def emitir_comprovante(self, servidor: discord.Guild, id_: int, *, novo: bool = False) -> bool:
+        """Um comprovante por venda. Na entrega e na devolução, a mesma mensagem é atualizada."""
+        pedido, canal = await self.loja.pedido(id_), await buscar_canal(servidor, CANAL_COMPROVANTES_ID)
+        if canal is not None:
+            pagamento = await self.caixa.paga(id_)
+            resumido = aberto_a_membros(canal, pedido.user_id)
+            view = cartao_comprovante(pedido, pagamento, await self.loja.aceite(id_), resumido=resumido)
+            salvo = await self.loja.ajuste(servidor.id, f"comprovante:{id_}")
+            try:
+                if salvo and not novo:
+                    try:
+                        await canal.get_partial_message(int(salvo)).edit(view=view, allowed_mentions=SEM_MENCOES)
+                        return True
+                    except discord.NotFound:
+                        log.info("O comprovante do pedido %s foi apagado. Vou enviar outro.", id_)
+                mensagem = await canal.send(view=view, allowed_mentions=SEM_MENCOES)
+                await self.loja.ajustar(servidor.id, f"comprovante:{id_}", str(mensagem.id))
+                return True
+            except discord.HTTPException:
+                log.exception("Não consegui enviar o comprovante do pedido %s", id_)
+        await self._alertar(
+            f"Não consegui enviar o comprovante do pedido **#{id_}** em <#{CANAL_COMPROVANTES_ID}>. A venda está registrada. "
+            f"Confiram se eu posso ver e escrever lá e usem `!comprovante {id_}`."
+        )
+        return False
 
     async def _alertar(self, texto: str) -> None:
         """Coisas de dinheiro que só gente resolve: gerência, chamando Sants e Queiroz."""
@@ -658,6 +718,8 @@ class Storeclub(commands.Cog):
         if servidor is None:
             return True
         canal = servidor.get_channel(pedido.channel_id)
+        if status == CONCLUIDO:
+            await self.emitir_comprovante(servidor, pedido.id)
         # Antes de mostrar "Apagar canal": se alguém apagasse no meio, a conversa se perderia.
         if status == CANCELADO:
             vendas = await buscar_canal(servidor, CANAL_VENDAS_ID)
@@ -782,6 +844,18 @@ class Storeclub(commands.Cog):
         view = cartao_consulta(pedido, await self.caixa.atual(numero), await self.loja.aceite(numero))
         await ctx.send(view=view, allowed_mentions=SEM_MENCOES)
 
+    @commands.command(name="comprovante")
+    @commands.check(exigir_gestor)
+    async def comprovante(self, ctx: commands.Context, numero: int) -> None:
+        """Envia de novo o comprovante de uma venda ao canal de comprovantes."""
+        pedido = await self.loja.pedido(numero) if 0 < numero < 2**31 else None
+        if pedido is None or pedido.guild_id != ctx.guild.id or pedido.status not in VENDIDO:
+            await responder(ctx, "Não encontrei uma venda paga com esse número.")
+        elif await self.emitir_comprovante(ctx.guild, numero, novo=True):
+            await responder(ctx, f"Comprovante do pedido **#{numero}** enviado em <#{CANAL_COMPROVANTES_ID}>.")
+        else:
+            await responder(ctx, f"❌ Não consegui escrever em <#{CANAL_COMPROVANTES_ID}>. Preciso de **Ver canal** e **Enviar mensagens**.")
+
     # Golpes ----------------------------------------------------------------------
     @commands.Cog.listener()
     async def on_message(self, mensagem: discord.Message) -> None:
@@ -815,6 +889,12 @@ class Storeclub(commands.Cog):
                 f"{mensagem.author.mention} mandou {'um código' if codigo else 'o que parece uma chave'} Pix em {mensagem.channel.mention}, "
                 f"no pedido **#{pedido.id}**. Pode ser cobrança por fora: confiram."
             )
+
+    @commands.Cog.listener()
+    async def on_message_edit(self, antes: discord.Message, depois: discord.Message) -> None:
+        """Sem isto, bastaria mandar um "oi" e trocar pela chave depois."""
+        if antes.content != depois.content:
+            await self.on_message(depois)
 
     # Acompanhamento --------------------------------------------------------------
     @tasks.loop(minutes=15)
@@ -885,7 +965,10 @@ class Storeclub(commands.Cog):
             else:
                 await self.loja.atualizar(pedido.id, valor=pagamento.valor - pagamento.devolvido - valor)
             servidor = self.bot.get_guild(pedido.guild_id)
-            vendas = await buscar_canal(servidor, CANAL_VENDAS_ID) if servidor else None
+            if servidor is None:
+                continue
+            await self.emitir_comprovante(servidor, pedido.id)
+            vendas = await buscar_canal(servidor, CANAL_VENDAS_ID)
             if vendas is not None:
                 await vendas.send(
                     view=cartao(

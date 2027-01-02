@@ -9,7 +9,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import discord
 from banco_falso import CERTIFICADO, CHAVE, BancoFalso, LojaBase, certificado, config
-from base import AVALIACOES, GERENCIA, NOVO, VENDAS
+from base import AVALIACOES, COMPROVANTES, GERENCIA, NOVO, VENDAS
 from sqlalchemy import update
 
 from roxybot.cogs import storeclub
@@ -368,6 +368,66 @@ class PixTest(LojaBase):
         for autor, texto in ((self.vendedor, "Oi, Lia! Fica R$ 20,00."), (self.lia, "minha chave é lia@exemplo.com"), (self.vendedor, codigo)):
             await self.cog.on_message(self.mensagem_em(autor, texto))
         self.assertEqual(self.enviadas, [])
+        # Mandar um "oi" e trocar pela chave depois dá no mesmo.
+        antes, depois = (self.mensagem_em(self.vendedor, texto) for texto in ("oi", "meu pix é teo@exemplo.com"))
+        await self.cog.on_message_edit(depois, depois)
+        self.assertEqual(self.enviadas, [])
+        await self.cog.on_message_edit(antes, depois)
+        self.assertEqual(len(self.em(GERENCIA)), 1)
+
+    async def test_comprovante_de_cada_venda(self):
+        self.fechar_canais()
+        await self.gestao.salvar_produto(self.clique(self.chefe), "VIP", "20", "")
+        await self.comprar(escolha="1", detalhes="Roxo", cupom="STORECLUB5")
+        await self.cobrar(1, "19")
+        await self.conferir()
+        self.assertEqual(self.em(COMPROVANTES), [])
+        self.banco.pagar()
+        await self.conferir()
+        comprovante, = self.em(COMPROVANTES, "envia")
+        pagamento = await self.caixa.atual(1)
+        for trecho in (
+            "Pedido #1", "falta entregar", f"<@{self.lia.id}> (`{self.lia.id}`)", "VIP", "Roxo", f"<@{self.vendedor.id}>",
+            "**Preço de tabela:** R$ 20,00", "`STORECLUB5` (5%)", "**Valor pago:** R$ 19,00", pagamento.e2e, pagamento.txid, "**Termos:**",
+        ):
+            self.assertIn(trecho, comprovante)
+        self.assertNotIn("Fulana", comprovante)
+        # Entrega e devolução atualizam o mesmo comprovante.
+        await self.tocar(self.vendedor, "entregar", 1)
+        self.assertIn("📦 Entregue", self.em(COMPROVANTES, "edita")[-1])
+        self.banco.devolver(pagamento.txid, "19.00")
+        await self.cog._procurar_devolucoes()
+        self.assertIn("**Devolvido:** R$ 19,00", self.em(COMPROVANTES, "edita")[-1])
+        self.assertEqual(len(self.em(COMPROVANTES, "envia")), 1)
+        self.assertIn("enviado em", str((await self.usar("!comprovante 1", self.chefe))[-1][2]))
+        self.assertIn("Não encontrei", str((await self.usar("!comprovante 9", self.chefe))[-1][2]))
+        self.assertIn("Isso é só com", str((await self.usar("!comprovante 1", self.vendedor))[-1][2]))
+
+    async def test_comprovante_em_canal_aberto_sai_resumido(self):
+        await self.comprar()
+        await self.vender()
+        texto = "".join(self.em(COMPROVANTES))
+        self.assertIn("**Valor pago:** R$ 20,00", texto)
+        pagamento = await self.caixa.atual(1)
+        for trecho in (pagamento.e2e, pagamento.txid, f"(`{self.lia.id}`)"):
+            self.assertNotIn(trecho, texto)
+
+    async def test_comprovante_que_falha_nao_segura_a_venda(self):
+        await self.comprar()
+        await self.cobrar()
+        self.banco.pagar()
+        enviar = self._enviar
+
+        async def recusar(canal, *, params):
+            if canal == COMPROVANTES:
+                raise discord.Forbidden(Mock(status=403, reason="x"), "x")
+            return await enviar(canal, params=params)
+
+        with patch.object(self.bot.http, "send_message", recusar):
+            await self.conferir()
+        self.assertEqual(await self.status(), PAGO)
+        self.assertIn("`!comprovante 1`", self.em(GERENCIA)[0])
+        self.assertIn("roxy:loja:entregar:1", "".join(self.em(NOVO)))
 
     async def test_devolucao_sai_da_conta(self):
         self.fechar_canais()

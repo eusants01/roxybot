@@ -31,7 +31,8 @@ ACOES = {
 
 
 class Registro(commands.Cog):
-    def __init__(self, database: Database) -> None:
+    def __init__(self, database: Database, bot: commands.Bot | None = None) -> None:
+        self.bot = bot
         self.memoria = Memoria(database)
         self.canais: dict[int, int] = {}
 
@@ -52,9 +53,15 @@ class Registro(commands.Cog):
         except discord.HTTPException:
             log.exception("Não consegui escrever no canal de registro")
 
+    def _privado(self, canal_id: int) -> bool:
+        suporte = self.bot.get_cog("Suporte") if self.bot else None
+        return suporte is not None and suporte.e_ticket(canal_id)
+
     async def _ignorar(self, mensagem: discord.Message) -> bool:
         """Conversa da gerência não vai para o registro, que pode ter outro público."""
         if mensagem.guild is None or mensagem.author.bot or mensagem.channel.id == CANAL_GERENCIA_ID:
+            return True
+        if self._privado(mensagem.channel.id):
             return True
         return mensagem.channel.id == await self._canal(mensagem.guild)
 
@@ -69,6 +76,8 @@ class Registro(commands.Cog):
     @commands.Cog.listener()
     async def on_bulk_message_delete(self, mensagens: list[discord.Message]) -> None:
         if not mensagens or mensagens[0].guild is None or mensagens[0].channel.id == CANAL_GERENCIA_ID:
+            return
+        if self._privado(mensagens[0].channel.id):
             return
         autores = " ".join(dict.fromkeys(f"<@{mensagem.author.id}>" for mensagem in mensagens))
         trechos = "\n".join(f"- {mensagem.content[:150]}" for mensagem in mensagens[:12] if mensagem.content)

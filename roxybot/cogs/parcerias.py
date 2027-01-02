@@ -4,6 +4,7 @@ import asyncio
 import logging
 import time
 from datetime import datetime
+from functools import partial
 
 import discord
 from discord.ext import commands, tasks
@@ -52,9 +53,11 @@ from ..parcerias.propostas import (
     dados_de,
     faltando,
 )
-from ..utils.componentes import COR_ROXY, criar_aviso, dizer, responder
+from ..textos import Campo, Editavel, Mensagem
+from ..utils.componentes import COR_ROXY, criar_aviso, criar_painel, dizer, responder
 from ..utils.envio import PASTA_BANNERS, buscar_canal
 from ..utils.membros import simplificar
+from ..utils.paineis_booster import publicar_painel
 from ..utils.texto import dividir, nome_limpo, texto_da_mensagem
 from ..utils.transcricao import transcrever
 from .conversa import CHAMOU, Conversa
@@ -63,23 +66,41 @@ log = logging.getLogger(__name__)
 
 BANNER = PASTA_BANNERS / "parcerias.png"
 
-# EDIÇÃO DO PAINEL DE PARCERIAS
-PAINEL_TITULO = "<a:emoji_1432:1588288343521763451> Seja parceiro do __Connect Club__"
-PAINEL_SUBTITULO = "-# Apresente sua comunidade e vamos construir algo bom para os dois lados."
-# Cada bloco vira uma seção, separada por uma linha.
-PAINEL_BLOCOS = (
-    f"<#{CANAL_INFORMACOES_ID}>\n"
-    " <a:lucidanimed:1588288345748938935> **Divulgação mútua** entre as comunidades.\n"
-    " <a:lucidanimed:1588288345748938935> Reconhecimento como **servidor parceiro**.\n"
-    " <a:lucidanimed:1588288345748938935> **Projetos e eventos** em conjunto.",
-    "**Como solicitar**\n"
-    " <a:lucidanimed:1588288345748938935> Leia os **requisitos** no canal acima.\n"
-    " <a:lucidanimed:1588288345748938935> Toque no botão e conte **sua proposta**.\n"
-    " <a:lucidanimed:1588288345748938935> Converse com a **Roxy** em um canal só seu.",
-)
+# ─── TEXTOS PARA EDITAR ──────────────────────────────────────────────────
+# Dá para mudar por aqui ou no Discord, com !editar. O que for salvo por lá tem prioridade.
+PAINEL_TITULO = """\
+## <a:emoji_1432:1588288343521763451> Seja parceiro do __Connect Club__
+-# Apresente sua comunidade e vamos construir algo bom para os dois lados."""
+
+PAINEL_VANTAGENS = f"""\
+<#{CANAL_INFORMACOES_ID}>
+ <a:lucidanimed:1588288345748938935> **Divulgação mútua** entre as comunidades.
+ <a:lucidanimed:1588288345748938935> Reconhecimento como **servidor parceiro**.
+ <a:lucidanimed:1588288345748938935> **Projetos e eventos** em conjunto."""
+
+PAINEL_COMO = """\
+**Como solicitar**
+ <a:lucidanimed:1588288345748938935> Leia os **requisitos** no canal acima.
+ <a:lucidanimed:1588288345748938935> Toque no botão e conte **sua proposta**.
+ <a:lucidanimed:1588288345748938935> Converse com a **Roxy** em um canal só seu."""
+
 PAINEL_BOTAO_TEXTO = "Solicitar"
 PAINEL_BOTAO_EMOJI = "<a:handwave:1588009593319981056>"
-PAINEL_COR = COR_ROXY
+# ─── FIM DOS TEXTOS ──────────────────────────────────────────────────────
+
+TEXTOS = Mensagem(
+    chave="parcerias",
+    nome="Parcerias",
+    icone="🤝",
+    descricao="O painel para pedir parceria",
+    campos={
+        "titulo": Campo("Título", PAINEL_TITULO, obrigatorio=True, maximo=500),
+        "vantagens": Campo("Vantagens", PAINEL_VANTAGENS),
+        "como": Campo("Como solicitar", PAINEL_COMO),
+        "extra": Campo("Bloco extra", "", "Opcional. Vazio = não aparece."),
+        "botao": Campo("Texto do botão", PAINEL_BOTAO_TEXTO, curto=True, obrigatorio=True, maximo=40),
+    },
+)
 
 # Espera para juntar mensagens seguidas antes de responder.
 JUNTAR = 2.5
@@ -102,19 +123,13 @@ VISITANTE_LEMBRADO, EQUIPE_CHAMADA, EQUIPE_EM_DIA = 1, 2, 3
 SEM_MENCOES = discord.AllowedMentions.none()
 
 
-def painel(imagem_url: str | None) -> discord.ui.LayoutView:
+def painel(imagem_url: str | None, textos: dict[str, str] | None = None) -> discord.ui.LayoutView:
     """Mesmo desenho do painel de vantagens: banner, título curto e seções separadas."""
-    cartao = discord.ui.Container(accent_color=PAINEL_COR)
-    if imagem_url:
-        banner = discord.MediaGalleryItem(imagem_url, description="Connect Club — solicite uma parceria")
-        cartao.add_item(discord.ui.MediaGallery(banner))
-    cartao.add_item(discord.ui.TextDisplay(f"## {PAINEL_TITULO}\n{PAINEL_SUBTITULO}"))
-    for bloco in PAINEL_BLOCOS:
-        cartao.add_item(discord.ui.Separator())
-        cartao.add_item(discord.ui.TextDisplay(bloco))
-    cartao.add_item(discord.ui.Separator())
-    cartao.add_item(discord.ui.ActionRow(BotaoParceria("abrir", rotulo=PAINEL_BOTAO_TEXTO, icone=PAINEL_BOTAO_EMOJI)))
-    return discord.ui.LayoutView(timeout=None).add_item(cartao)
+    *blocos, botao = (textos or TEXTOS.originais).values()
+    return criar_painel(
+        *blocos, imagem_url=imagem_url, descricao="Connect Club — solicite uma parceria",
+        botoes=(BotaoParceria("abrir", rotulo=botao, icone=PAINEL_BOTAO_EMOJI),),
+    )
 
 
 def e_equipe(pessoa: discord.abc.User) -> bool:
@@ -163,6 +178,21 @@ class Parcerias(commands.Cog):
         tarefa.add_done_callback(_registrar_falha)
 
     # Painel ----------------------------------------------------------------------
+    async def _publicar_painel(self, canal: discord.TextChannel | discord.Thread) -> bool:
+        layout = partial(painel, textos=self.database.textos.de(canal.guild.id, TEXTOS))
+        return await publicar_painel(canal, self.database, layout, atualizar=True, banner=BANNER)
+
+    def editaveis(self) -> tuple[Editavel, ...]:
+        return (Editavel(TEXTOS, lambda pessoa, textos: painel(None, textos), self._republicar),)
+
+    async def _republicar(self, servidor: discord.Guild) -> str:
+        if await self.database.get_panel_message_id(CANAL_SOLICITAR_ID) is None:
+            return "Use `!painel-parcerias` para publicar."
+        canal = await buscar_canal(servidor, CANAL_SOLICITAR_ID)
+        if canal is not None and await self._publicar_painel(canal):
+            return f"O painel em <#{CANAL_SOLICITAR_ID}> já foi atualizado."
+        return f"Não consegui atualizar <#{CANAL_SOLICITAR_ID}>. Confira minhas permissões nele."
+
     @commands.command(name="painel-parcerias")
     @commands.guild_only()
     @commands.has_guild_permissions(manage_guild=True)
@@ -173,33 +203,15 @@ class Parcerias(commands.Cog):
         if canal is None:
             await responder(ctx, f"Não consegui abrir <#{CANAL_SOLICITAR_ID}>. Confira se eu vejo esse canal.")
             return
-        # Sem o arquivo, o painel sai só com o texto: o atendimento não pode parar por causa de uma imagem.
-        tem_banner = BANNER.is_file()
-        if not tem_banner:
-            log.error("Banner de parceria não encontrado: %s", BANNER)
-        view = painel(f"attachment://{BANNER.name}" if tem_banner else None)
-        arquivos = [discord.File(BANNER)] if tem_banner else []
-        try:
-            salvo, mensagem = await self.database.get_panel_message_id(canal.id), None
-            if salvo is not None:
-                try:
-                    mensagem = await canal.fetch_message(salvo)
-                    await mensagem.edit(attachments=arquivos, view=view, allowed_mentions=SEM_MENCOES)
-                except discord.NotFound:
-                    mensagem = None
-            if mensagem is None:
-                mensagem = await canal.send(view=view, files=arquivos, allowed_mentions=SEM_MENCOES)
-        except discord.HTTPException:
-            log.exception("Falha ao publicar o painel de parcerias")
+        if not await self._publicar_painel(canal):
             await responder(
                 ctx,
                 f"Não consegui publicar em <#{CANAL_SOLICITAR_ID}>. Preciso de **Ver canal**, **Enviar mensagens**, "
                 "**Anexar arquivos** e **Ver histórico**.",
             )
             return
-        await self.database.save_panel_message_id(canal.id, mensagem.id)
         texto = f"Painel de parcerias publicado em <#{CANAL_SOLICITAR_ID}>."
-        if not tem_banner:
+        if not BANNER.is_file():
             texto += (
                 "\n⚠️ Foi sem o banner: `assets/banners/parcerias.png` não veio no deploy. Rode `git add -A`, faça o commit "
                 "e o push, e use este comando de novo."

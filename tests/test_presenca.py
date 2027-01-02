@@ -11,6 +11,7 @@ from roxybot.ia.memoria import Memoria
 from roxybot.loja.banco import Loja
 from roxybot.main import RoxyBot
 from roxybot.parcerias.propostas import Propostas
+from roxybot.suporte.banco import BancoSuporte
 
 
 class PresencaTest(IsolatedAsyncioTestCase):
@@ -94,9 +95,13 @@ class PresencaTest(IsolatedAsyncioTestCase):
         canais = patch.object(Memoria, "canais_publicos", AsyncMock(return_value={}))
         canais.start()
         self.addCleanup(canais.stop)
+        tickets = patch.object(BancoSuporte, "canais", AsyncMock(return_value=set()))
+        tickets.start()
+        self.addCleanup(tickets.stop)
         async with RoxyBot(Mock(), "!") as bot:
             await bot.setup_hook()
             self.assertTrue(bot.intents.voice_states)
+            self.assertIsNotNone(bot.get_cog("Suporte"))
             cog = bot.get_cog("Presenca")
             self.assertTrue(cog.manter_voz.is_running())
             self.assertTrue(cog.alternar_status.is_running())

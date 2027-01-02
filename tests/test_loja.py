@@ -7,7 +7,7 @@ from unittest.mock import AsyncMock, Mock, patch
 
 import discord
 from banco_falso import LojaBase
-from base import CARGO_MOD, CHAT, LOJA, NOVO, PROMOCOES, VENDAS
+from base import CARGO_MOD, CHAT, COMPROVANTES, LOJA, NOVO, PROMOCOES, VENDAS
 from sqlalchemy import update
 
 from roxybot.cogs import storeclub
@@ -250,7 +250,7 @@ class LojaTest(LojaBase):
         self.assertIn("R$ 95,00", str((await self.usar("!teste-cupom storeclub5"))[0][2]))
         self.assertIn("não existe", str((await self.usar("!teste-cupom NADA"))[0][2]))
         envios = await self.usar("!teste-venda")
-        self.assertEqual([canal for _, canal, _, _ in envios], [VENDAS, CHAT])
+        self.assertEqual([canal for _, canal, _, _ in envios], [VENDAS, COMPROVANTES, CHAT])
         self.assertIn("TESTE", str(envios[0][2]))
 
     async def test_lembra_a_equipe_uma_vez(self):

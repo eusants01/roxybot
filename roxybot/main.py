@@ -8,6 +8,8 @@ from discord.ext import commands
 
 from .cogs.boasvindas import BoasVindas
 from .cogs.conversa import Conversa
+from .cogs.editor import Editor
+from .cogs.enquetes import Enquetes
 from .cogs.erros import Erros
 from .cogs.moderacao import Moderacao
 from .cogs.notificarbooster import NotificarBooster
@@ -21,6 +23,7 @@ from .cogs.setup import SetupCommands
 from .cogs.storeclub import Storeclub
 from .cogs.storeclub_gestao import StoreclubGestao
 from .cogs.storeclub_testes import StoreclubTestes
+from .cogs.suporte import Suporte
 from .cogs.vantagensbooster import VantagensBooster
 from .config import load_config
 from .database import Database
@@ -72,7 +75,9 @@ class RoxyBot(commands.Bot):
         moderacao = Moderacao(self, self.database)
         await self.add_cog(moderacao)
         await self.add_cog(Protecao(self, self.database, moderacao, boasvindas))
-        await self.add_cog(Registro(self.database))
+        suporte = Suporte(self, self.database)
+        await self.add_cog(suporte)
+        await self.add_cog(Registro(self.database, self))
         caixa = abrir_caixa(self.database, self.efi)
         await self.add_cog(Storeclub(self, self.database, caixa, self.responsavel))
         await self.add_cog(StoreclubGestao(self, self.database, caixa))
@@ -81,6 +86,8 @@ class RoxyBot(commands.Bot):
         conversa = Conversa(self, self.database, self.openai_key)
         await self.add_cog(conversa)
         await self.add_cog(Parcerias(self, self.database, conversa))
+        await self.add_cog(Enquetes(self))
+        await self.add_cog(Editor(self, self.database))
 
     async def on_ready(self) -> None:
         log.info(

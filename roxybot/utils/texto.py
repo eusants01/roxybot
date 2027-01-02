@@ -29,6 +29,9 @@ def texto_da_mensagem(mensagem: discord.Message) -> str:
         partes += [f"{campo.name}: {campo.value}" for campo in embed.fields]
     for componente in mensagem.components:
         visitar(componente)
+    if mensagem.poll is not None:
+        opcoes = "; ".join(f"{opcao.text} ({opcao.vote_count} votos)" for opcao in mensagem.poll.answers)
+        partes.append(f"Enquete: {mensagem.poll.question} Opções: {opcoes}")
     return "\n".join(partes).strip()
 
 

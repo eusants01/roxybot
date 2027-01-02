@@ -2,57 +2,74 @@
 
 import asyncio
 import logging
+from functools import partial
 
 import discord
 from discord.ext import commands
 
 from ..database import Database
 from ..equipe import CANAL_GERENCIA_ID
-from ..utils.componentes import COR_ROXY, criar_aviso, responder
-from ..utils.envio import buscar_canal
+from ..textos import Campo, Editavel, Mensagem
+from ..utils.componentes import COR_ROXY, criar_aviso, criar_painel, responder
+from ..utils.envio import buscar_canal, preencher
 from ..utils.paineis_booster import BANNER_BOOSTERS, publicar_painel
 
 log = logging.getLogger(__name__)
 CANAL_IMPULSOS_ID = 1588246830645383360
 
 
-def criar_painel_impulsos(imagem_url: str | None) -> discord.ui.LayoutView:
+# ─── TEXTOS PARA EDITAR ──────────────────────────────────────────────────
+# Dá para mudar por aqui ou no Discord, com !editar. O que for salvo por lá tem prioridade.
+MURAL = """\
+## ✨ Mural de impulsos
+Cada novo impulso no **Connect Club** será registrado aqui pela Roxy.
+Obrigado por fortalecer a comunidade e ajudar o clube a crescer! 💜"""
+
+# {user} menciona quem impulsionou, {user_name} é o nome e {quando} é há quanto tempo.
+IMPULSO_TITULO = "## ╭・˚₊‧꒰ა ✦ NOVO IMPULSO ✦ ໒꒱‧₊˚・╮"
+IMPULSO = """\
+୨୧ {user} fortaleceu o **CONNECT CLUB**!
+╰┈➤ O clube ganhou mais brilho com o seu apoio. 💜
+✧ A Roxy agradece por ajudar nossa comunidade a crescer!
+-# Registrado {quando}."""
+# ─── FIM DOS TEXTOS ──────────────────────────────────────────────────────
+
+TEXTOS_MURAL = Mensagem(
+    chave="mural",
+    nome="Mural de impulsos",
+    icone="📌",
+    descricao="O cartão fixo do mural",
+    campos={"texto": Campo("Texto do mural", MURAL, obrigatorio=True)},
+)
+TEXTOS_IMPULSO = Mensagem(
+    chave="impulso",
+    nome="Novo impulso",
+    icone="🚀",
+    descricao="Quando alguém impulsiona o servidor",
+    marcadores=("user", "user_name", "server", "member_count", "quando"),
+    campos={
+        "titulo": Campo("Título", IMPULSO_TITULO, curto=True, obrigatorio=True, maximo=150),
+        "mensagem": Campo("Mensagem", IMPULSO, "{user} menciona a pessoa. {quando} é há quanto tempo.", obrigatorio=True),
+    },
+)
+
+
+def criar_painel_impulsos(imagem_url: str | None, textos: dict[str, str] | None = None) -> discord.ui.LayoutView:
     """Cartão V2 fixo que identifica o mural de impulsos."""
-    cartao = discord.ui.Container(accent_color=COR_ROXY)
-    if imagem_url:
-        banner = discord.MediaGalleryItem(imagem_url, description="Booster — mural de impulsos")
-        cartao.add_item(discord.ui.MediaGallery(banner))
-    cartao.add_item(discord.ui.Separator())
-    cartao.add_item(
-        discord.ui.TextDisplay(
-            "## ✨ Mural de impulsos\n"
-            "Cada novo impulso no **Connect Club** será registrado aqui pela Roxy.\n"
-            "Obrigado por fortalecer a comunidade e ajudar o clube a crescer! 💜"
-        )
-    )
-    return discord.ui.LayoutView(timeout=None).add_item(cartao)
+    textos = textos or TEXTOS_MURAL.originais
+    return criar_painel(textos["texto"], imagem_url=imagem_url, descricao="Booster — mural de impulsos")
 
 
 def criar_notificacao_impulso(
-    membro: discord.Member, *, imagem_url: str | None = None, teste: bool = False
+    membro: discord.Member, *, imagem_url: str | None = None, teste: bool = False, textos: dict[str, str] | None = None
 ) -> discord.ui.LayoutView:
-    """Cria o cartão V2 de um impulso real ou de um teste identificado."""
+    """Cria o cartão V2 de um impulso. O de teste sai igual, com um aviso no fim."""
+    textos = textos or TEXTOS_IMPULSO.originais
+    momento = int((membro.premium_since or discord.utils.utcnow()).timestamp())
+    titulo = preencher(textos["titulo"], membro)
+    mensagem = preencher(textos["mensagem"], membro).replace("{quando}", f"<t:{momento}:R>")
     if teste:
-        titulo = "## ╭・˚₊‧꒰ა 🧪 TESTE DE IMPULSO ໒꒱‧₊˚・╮"
-        mensagem = (
-            f"୨୧ {membro.mention}, este é o cartão de teste da Roxy!\n"
-            "-# Este aviso é um teste; nenhum impulso real foi registrado."
-        )
-    else:
-        momento = int(membro.premium_since.timestamp()) if membro.premium_since else None
-        quando = f"\n-# Registrado <t:{momento}:R>." if momento else ""
-        titulo = "## ╭・˚₊‧꒰ა ✦ NOVO IMPULSO ✦ ໒꒱‧₊˚・╮"
-        mensagem = (
-            f"୨୧ {membro.mention} fortaleceu o **CONNECT CLUB**!\n"
-            "╰┈➤ O clube ganhou mais brilho com o seu apoio. 💜\n"
-            "✧ A Roxy agradece por ajudar nossa comunidade a crescer!"
-            f"{quando}"
-        )
+        mensagem += "\n-# 🧪 Este aviso é um teste; nenhum impulso real foi registrado."
 
     cartao = discord.ui.Container(accent_color=COR_ROXY)
     if imagem_url:
@@ -98,7 +115,9 @@ class NotificarBooster(commands.Cog):
         imagem_url = f"attachment://{BANNER_BOOSTERS.name}" if arquivos else None
         try:
             await canal.send(
-                view=criar_notificacao_impulso(membro, imagem_url=imagem_url, teste=teste),
+                view=criar_notificacao_impulso(
+                    membro, imagem_url=imagem_url, teste=teste, textos=self.database.textos.de(membro.guild.id, TEXTOS_IMPULSO)
+                ),
                 files=arquivos,
                 allowed_mentions=discord.AllowedMentions.none(),
             )
@@ -114,8 +133,27 @@ class NotificarBooster(commands.Cog):
         if not isinstance(canal, discord.TextChannel):
             log.error("Mural de impulsos (%s) indisponível. Confira o ID e o acesso.", CANAL_IMPULSOS_ID)
             return
+        await self._mural(canal, atualizar=False)
+
+    async def _mural(self, canal: discord.TextChannel | discord.Thread, *, atualizar: bool) -> bool:
+        layout = partial(criar_painel_impulsos, textos=self.database.textos.de(canal.guild.id, TEXTOS_MURAL))
         async with self._trava:
-            await publicar_painel(canal, self.database, criar_painel_impulsos, atualizar=False)
+            return await publicar_painel(canal, self.database, layout, atualizar=atualizar)
+
+    def editaveis(self) -> tuple[Editavel, ...]:
+        return (
+            Editavel(TEXTOS_MURAL, lambda pessoa, textos: criar_painel_impulsos(None, textos), self._republicar),
+            Editavel(TEXTOS_IMPULSO, lambda pessoa, textos: criar_notificacao_impulso(pessoa, textos=textos), self._no_ar),
+        )
+
+    async def _republicar(self, servidor: discord.Guild) -> str:
+        canal = await buscar_canal(servidor, CANAL_IMPULSOS_ID)
+        if canal is not None and await self._mural(canal, atualizar=True):
+            return f"O mural em <#{CANAL_IMPULSOS_ID}> já foi atualizado."
+        return f"Não consegui atualizar <#{CANAL_IMPULSOS_ID}>. Confira minhas permissões nele."
+
+    async def _no_ar(self, servidor: discord.Guild) -> str:
+        return "Já vale para o próximo impulso. Para ver no canal, use `!teste-booster`."
 
     @commands.Cog.listener()
     async def on_member_update(self, antes: discord.Member, depois: discord.Member) -> None:

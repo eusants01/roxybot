@@ -18,6 +18,7 @@ class ComandosTest(ServidorTest):
             "configurar-registro": f"<#{CHAT}>",
             "teste-cupom": "STORECLUB5",
             "pedido": "1",
+            "comprovante": "1",
         }
         for comando in self.bot.commands:
             with self.subTest(comando.name):
@@ -30,7 +31,7 @@ class ComandosTest(ServidorTest):
 
     async def test_painel_tem_um_comando_e_nao_duplica(self):
         paineis = [c.name for c in self.bot.commands if "painel" in c.name]
-        self.assertCountEqual(paineis, ["painel-vantagens", "painel-parcerias", "painel-storeclub", "painel-cupons"])
+        self.assertCountEqual(paineis, ["painel-vantagens", "painel-parcerias", "painel-storeclub", "painel-cupons", "painel-suporte"])
         for esperado in ("envia", "edita"):
             acao, canal, _, anexos = (await self.usar("!painel-vantagens"))[0]
             self.assertEqual((acao, canal, anexos), (esperado, VANTAGENS, ["boosters.jpg"]))

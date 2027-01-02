@@ -85,18 +85,23 @@ class CartoesTest(IsolatedAsyncioTestCase):
         _, itens = self.mensagem(boasvindas.CANAL_ID)
         self.assertEqual([i["type"] for i in itens], [12, 9])
 
-    async def test_personalizacao_e_restauracao_por_servidor(self):
+    async def test_textos_antigos_continuam_valendo(self):
         await self.db.update_settings(
             100, welcome_template="Olá, {user}! Somos {member_count}.", leave_template="Até!"
         )
+        await self.db.initialize()
         await self.entrada.enviar(self.membro)
         _, itens = self.mensagem(boasvindas.CANAL_ID)
         self.assertIn("Olá, <@200>! Somos 37.", str(itens))
         self.assertEqual(len(itens[3:]), 2)
-        ctx = Mock(guild=self.servidor, send=AsyncMock())
+        self.assertEqual((await self.db.get_settings(100)).welcome_template, "")
+        self.servidor.emojis = ()
+        self.servidor.channels = []
+        ctx = Mock(guild=self.servidor, send=AsyncMock(), clean_prefix="!")
         setup = SetupCommands(self.db, self.entrada, self.saida)
         await setup.editar_texto_boasvindas.callback(setup, ctx, texto="padrão")
         self.assertTrue(ctx.send.await_args.kwargs["view"].has_components_v2())
-        salvo = await self.db.get_settings(100)
-        self.assertEqual(salvo.welcome_template, "")
-        self.assertEqual(salvo.leave_template, "Até!")
+        await self.db.initialize()  # Nem reiniciando o texto antigo volta.
+        textos = self.db.textos
+        self.assertEqual(textos.de(100, boasvindas.TEXTOS), boasvindas.TEXTOS.originais)
+        self.assertEqual(textos.de(100, saida.TEXTOS)["mensagem"], "Até!")

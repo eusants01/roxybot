@@ -30,14 +30,14 @@ BOTOES = {
     "termos": ("Termos", "📜", Estilo.secondary),
     # Pedido. O número é o do pedido.
     "assumir": ("Assumir", "✋", Estilo.primary),
-    "pix": ("Gerar Pix", "💠", Estilo.success),
+    "pix": ("Gerar Pix", "<:v_pixSBR:1588619835011633386>", Estilo.success),
     "cancelar": ("Cancelar pedido", "✖️", Estilo.danger),
     "aplicar": ("Usar cupom", "🎟️", Estilo.secondary),
     "copiar": ("Copiar código", "📋", Estilo.secondary),
     "renovar": ("Gerar novo Pix", "🔄", Estilo.success),
     "entregar": ("Entreguei", "📦", Estilo.success),
     # Cartões antigos ainda têm este botão. Ele só abre a cobrança: ninguém confirma pagamento na mão.
-    "confirmar": ("Gerar Pix", "💠", Estilo.success),
+    "confirmar": ("Gerar Pix", "<:v_pixSBR:1588619835011633386>", Estilo.success),
     "avaliar": ("Avaliar compra", "⭐", Estilo.primary),
     "apagar": ("Apagar canal", "🗑️", Estilo.danger),
     # Gestão.
@@ -149,7 +149,7 @@ def cartao_pix(pedido: LojaPedido, pagamento: LojaPagamento, imagem_url: str) ->
     caixa = discord.ui.Container(accent_color=AMARELO if pedido.teste else VERDE)
     caixa.add_item(
         discord.ui.TextDisplay(
-            f"## 💠 Pix do pedido #{pedido.id}{_marca(pedido)}\n"
+            f"## <:v_pixSBR:1588619835011633386> Pix do pedido #{pedido.id}{_marca(pedido)}\n"
             f"{ITEM} **Valor:** {reais(pagamento.valor)}\n"
             f"{ITEM} **Vence:** <t:{pagamento.vence_em}:R>"
         )
@@ -170,14 +170,15 @@ def cartao_pix(pedido: LojaPedido, pagamento: LojaPagamento, imagem_url: str) ->
 def cartao_pix_parado(pedido: LojaPedido, texto: str, *, renovar: bool = False) -> discord.ui.LayoutView:
     """Entra no lugar do QR Code, para ninguém tentar pagar por ele."""
     botoes = ((BotaoLoja("renovar", pedido.id),),) if renovar else ()
-    return cartao(f"💠 Pix do pedido #{pedido.id}", texto, cor=CINZA, botoes=botoes)
+    return cartao(f"<:v_pixSBR:1588619835011633386> Pix do pedido #{pedido.id}", texto, cor=CINZA, botoes=botoes)
 
 
-def cartao_pago(pedido: LojaPedido) -> discord.ui.LayoutView:
+def cartao_pago(pedido: LojaPedido, pagamento: LojaPagamento | None = None) -> discord.ui.LayoutView:
     equipe = f"<@{pedido.vendedor_id}>" if pedido.vendedor_id else f"<@&{CARGO_VENDEDOR_ID}>"
     return cartao(
         f"✅ Pagamento confirmado{_marca(pedido)}",
-        f"<@{pedido.user_id}>, o banco confirmou **{reais(pedido.valor or 0)}**. Obrigada!",
+        f"<@{pedido.user_id}>, o banco confirmou **{reais(pedido.valor or 0)}**. Obrigada!"
+        + (f"\n-# Número do Pix: `{pagamento.e2e}`" if pagamento and pagamento.e2e else ""),
         f"{equipe}, pode entregar **{texto_seguro(pedido.produto, 120)}**. Depois, toque em **Entreguei**.",
         cor=AMARELO if pedido.teste else VERDE, botoes=((BotaoLoja("entregar", pedido.id),),),
     )
@@ -257,6 +258,48 @@ def cartao_consulta(pedido: LojaPedido, pagamento: LojaPagamento | None, aceite:
             dinheiro += f"\n{ITEM} **Devolvido:** {reais(pagamento.devolvido)}"
         dinheiro += f"\n-# Cobrança `{pagamento.txid}`" + (f"\n-# Pix `{pagamento.e2e}`" if pagamento.e2e else "")
     return cartao(f"🔎 Pedido #{pedido.id}{_marca(pedido)}", "\n".join(linhas), dinheiro)
+
+
+def cartao_comprovante(
+    pedido: LojaPedido, pagamento: LojaPagamento | None, aceite: LojaAceite | None, *, resumido: bool = False
+) -> discord.ui.LayoutView:
+    """O comprovante oficial da loja. `resumido` tira os códigos do banco, para um canal que os membros veem."""
+    situacao = {
+        PAGO: "🕒 Pago, falta entregar", CONCLUIDO: f"📦 Entregue <t:{pedido.encerrado_em}:f>", DEVOLVIDO: "↩️ Devolvido",
+    }[pedido.status]
+    pago_em = pagamento.pago_em if pagamento else None
+    compra = [
+        f"{ITEM} **Cliente:** <@{pedido.user_id}>" + ("" if resumido else f" (`{pedido.user_id}`)"),
+        f"{ITEM} **Produto ou serviço:** {texto_seguro(pedido.produto, 120)}",
+    ]
+    if pedido.detalhes and not resumido:
+        compra.append(f"{ITEM} **Detalhes:** {texto_seguro(pedido.detalhes, 600)}")
+    if pedido.vendedor_id:
+        compra.append(f"{ITEM} **Vendedor:** <@{pedido.vendedor_id}>")
+    valores = []
+    if pedido.preco is not None:
+        valores.append(f"{ITEM} **Preço de tabela:** {reais(pedido.preco)}")
+    if pedido.cupom:
+        valores.append(f"{ITEM} **Cupom:** `{pedido.cupom}` ({pedido.desconto}%)")
+    cobrado = pagamento.valor if pagamento else pedido.valor or 0
+    valores.append(f"{ITEM} **Valor pago:** {reais(cobrado)}")
+    if pagamento and pagamento.devolvido:
+        valores.append(f"{ITEM} **Devolvido:** {reais(pagamento.devolvido)}")
+    valores.append(f"{ITEM} **Forma:** {'Pix, confirmado pelo Efí Bank' if pagamento else 'sem cobrança, liberado pela chefia'}")
+    datas = [f"{ITEM} **Pedido:** <t:{pedido.criado_em}:f>"]
+    if pago_em:
+        datas.append(f"{ITEM} **Pagamento:** <t:{pago_em}:F>")
+    if aceite and not resumido:
+        datas.append(f"{ITEM} **Termos:** versão `{aceite.versao}`, aceita <t:{aceite.aceito_em}:f>")
+    codigos = ""
+    if pagamento and not resumido:
+        codigos = f"**Número do Pix**\n`{pagamento.e2e or 'não informado pelo banco'}`\n**Cobrança no Efí**\n`{pagamento.txid}`"
+        codigos += f"\n{ITEM} **Gerada por:** <@{pagamento.gerado_por}>"
+    return cartao(
+        f"🧾 Comprovante • Pedido #{pedido.id}{_marca(pedido)}", f"**Situação:** {situacao}", "\n".join(compra), "\n".join(valores),
+        "\n".join(datas), codigos, "-# Storeclub • Connect Club. Registro interno da loja: não é nota fiscal.",
+        cor=AMARELO if pedido.teste else CINZA if pedido.status == DEVOLVIDO else VERDE,
+    )
 
 
 def cartao_avaliacao(pedido: LojaPedido, nota: int, comentario: str) -> discord.ui.LayoutView:

@@ -1,6 +1,7 @@
 from datetime import datetime
 
 from sqlalchemy import (
+    JSON,
     BigInteger,
     Boolean,
     CheckConstraint,
@@ -28,7 +29,7 @@ class GuildSettings(Base):
     guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
     welcome_channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
     leave_channel_id: Mapped[int | None] = mapped_column(BigInteger, nullable=True)
-    # Vazio = usa a MENSAGEM padrão de cogs/boasvindas.py ou cogs/saida.py.
+    # Não são mais usadas: os textos foram para TextoEditado quando o bot ligou.
     welcome_template: Mapped[str] = mapped_column(Text, nullable=False, default="")
     leave_template: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_at: Mapped[datetime] = mapped_column(
@@ -37,6 +38,17 @@ class GuildSettings(Base):
     updated_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, server_default=func.now(), onupdate=func.now()
     )
+
+
+class TextoEditado(Base):
+    """O que foi mudado com !editar. Sem linha aqui, vale o texto do arquivo (ver textos.py)."""
+
+    __tablename__ = "textos_editados"
+
+    guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    mensagem: Mapped[str] = mapped_column(String(40), primary_key=True)
+    campo: Mapped[str] = mapped_column(String(40), primary_key=True)
+    texto: Mapped[str] = mapped_column(Text, nullable=False)
 
 
 class MemberEvent(Base):
@@ -363,3 +375,39 @@ class IAUso(Base):
     saida: Mapped[int] = mapped_column(BigInteger, nullable=False)
     buscas: Mapped[int] = mapped_column(Integer, nullable=False)
     custo: Mapped[float] = mapped_column(Float, nullable=False)
+
+
+class CentralSuporte(Base):
+    """Onde está o painel e quem atende. Os textos ficam em TextoEditado, como os das outras mensagens."""
+
+    __tablename__ = "suporte_centrais"
+
+    guild_id: Mapped[int] = mapped_column(BigInteger, primary_key=True)
+    canal_id: Mapped[int | None] = mapped_column(BigInteger)
+    mensagem_id: Mapped[int | None] = mapped_column(BigInteger)
+    cargos: Mapped[list[int]] = mapped_column(JSON, default=list)
+
+
+class Atendimento(Base):
+    """Os dados do formulário são apagados ao encerrar. O protocolo não é reutilizado."""
+
+    __tablename__ = "suporte_atendimentos"
+    __table_args__ = (
+        # Encerrados têm ativo = NULL. O índice impede aberturas simultâneas.
+        UniqueConstraint("guild_id", "usuario_id", "categoria", "ativo", name="uq_suporte_aberto"),
+        {"sqlite_autoincrement": True},
+    )
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    guild_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    usuario_id: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    categoria: Mapped[str] = mapped_column(String(20), nullable=False)
+    criado_em: Mapped[int] = mapped_column(BigInteger, nullable=False)
+    canal_id: Mapped[int | None] = mapped_column(BigInteger, unique=True)
+    mensagem_id: Mapped[int | None] = mapped_column(BigInteger)
+    ativo: Mapped[bool | None] = mapped_column(Boolean, default=True)
+    etapa: Mapped[str] = mapped_column(String(20), default="fila")
+    responsavel_id: Mapped[int | None] = mapped_column(BigInteger)
+    cargos: Mapped[list[int]] = mapped_column(JSON, default=list)
+    respostas: Mapped[dict[str, str]] = mapped_column(JSON, default=dict)
+    ultima_chamada: Mapped[int] = mapped_column(BigInteger, default=0)

@@ -19,7 +19,15 @@ from discord.ext import commands, tasks
 from sqlalchemy.exc import SQLAlchemyError
 
 from ..database import Database
-from ..equipe import CANAL_GERENCIA_ID, CANAL_PARCERIAS_SOLICITACOES_ID, CANAL_PARCERIAS_TEXTOS_ID, CANAL_VENDAS_ID, CHEFES, exigir_chefe
+from ..equipe import (
+    CANAL_COMPROVANTES_ID,
+    CANAL_GERENCIA_ID,
+    CANAL_PARCERIAS_SOLICITACOES_ID,
+    CANAL_PARCERIAS_TEXTOS_ID,
+    CANAL_VENDAS_ID,
+    CHEFES,
+    exigir_chefe,
+)
 from ..ia import conhecimento, sotaques
 from ..ia.cerebro import MODELO, MODELO_ABERTO, MODELO_LEVE, Cerebro, problema_na_conta
 from ..ia.ferramentas import FERRAMENTAS, FERRAMENTAS_PUBLICAS, FUSO, Ferramentas
@@ -27,6 +35,7 @@ from ..ia.memoria import Gasto, Memoria, Vinculo
 from ..ia.personalidade import CHAMOU_SO, FALHOU, PERSONALIDADE, PERSONALIDADE_PUBLICA, SEM_CHAVE, SEM_CREDITO, SEM_MESADA, humor_do_dia
 from ..utils.componentes import responder
 from ..utils.texto import dividir, emojis_de_verdade, emojis_por_nome, nome_limpo, texto_da_mensagem
+from . import vantagensbooster
 
 log = logging.getLogger(__name__)
 
@@ -249,7 +258,10 @@ class Conversa(commands.Cog):
         vinculo = await self.memoria.vinculo(servidor.id, pessoa.id)
         gasto = Gasto(respostas=1)
         ferramentas = Ferramentas(mensagem, self.memoria, pessoa.id in CHEFES, self.bot, self.cerebro, gasto, publico)
-        saber = conhecimento.montar(servidor, await self.memoria.fatos(servidor.id, None, publico=publico), publico=publico)
+        saber = conhecimento.montar(
+            servidor, await self.memoria.fatos(servidor.id, None, publico=publico), publico=publico,
+            vantagens=self.database.textos.de(servidor.id, vantagensbooster.TEXTOS),
+        )
         if publico:
             self.respostas_dadas[pessoa.id].append(time.monotonic())
         modelo = MODELO_ABERTO if publico else MODELO
@@ -601,9 +613,11 @@ class Conversa(commands.Cog):
             return "aqui eu já converso, no modo completo."
         if canal.id in (CANAL_PARCERIAS_SOLICITACOES_ID, CANAL_PARCERIAS_TEXTOS_ID):
             return "é interno das parcerias; fico só com os cartões."
+        if (suporte := self.bot.get_cog("Suporte")) and suporte.e_ticket(canal.id):
+            return "é um atendimento privado da Central de Suporte."
         if self.bot.get_cog("Parcerias").e_ticket(canal.id):
             return "é um ticket, e nele eu já atendo."
-        if canal.id == CANAL_VENDAS_ID or self.bot.get_cog("Storeclub").e_pedido(canal.id):
+        if canal.id in (CANAL_VENDAS_ID, CANAL_COMPROVANTES_ID) or self.bot.get_cog("Storeclub").e_pedido(canal.id):
             return "é da equipe de vendas; lá eu fico só com os cartões."
         if canal.is_nsfw():
             return "é um canal +18, e eu não converso em canal assim."

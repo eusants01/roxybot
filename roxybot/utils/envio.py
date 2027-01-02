@@ -42,6 +42,25 @@ async def buscar_canal(
     return canal
 
 
+def montar_cartao(
+    membro: discord.Member,
+    titulo: str,
+    mensagem: str,
+    *,
+    imagem_url: str | None = None,
+    cor: discord.Colour = COR_ROXY,
+    destaques: Sequence[discord.ui.Section] = (),
+) -> discord.ui.LayoutView:
+    return criar_cartao_membro(
+        titulo=preencher(titulo, membro),
+        texto=preencher(mensagem, membro),
+        avatar_url=membro.display_avatar.url,
+        imagem_url=imagem_url,
+        cor=cor,
+        destaques=destaques,
+    )
+
+
 async def enviar_cartao(
     membro: discord.Member,
     *,
@@ -64,14 +83,8 @@ async def enviar_cartao(
     else:
         log.error("Banner não encontrado: %s", banner)
 
-    cartao = criar_cartao_membro(
-        titulo=titulo,
-        texto=preencher(mensagem, membro),
-        avatar_url=membro.display_avatar.url,
-        imagem_url=f"attachment://{arquivos[0].filename}" if arquivos else None,
-        cor=cor,
-        destaques=destaques,
-    )
+    imagem_url = f"attachment://{arquivos[0].filename}" if arquivos else None
+    cartao = montar_cartao(membro, titulo, mensagem, imagem_url=imagem_url, cor=cor, destaques=destaques)
     try:
         await canal.send(
             view=cartao,

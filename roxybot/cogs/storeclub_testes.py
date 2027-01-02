@@ -8,14 +8,21 @@ import discord
 from discord.ext import commands
 
 from ..database import Database
-from ..equipe import CANAL_AVALIACOES_ID, CANAL_LOJA_ID, CANAL_PROMOCOES_ID, CANAL_VENDAS_ID, CATEGORIA_LOJA_ID
+from ..equipe import (
+    CANAL_AVALIACOES_ID,
+    CANAL_COMPROVANTES_ID,
+    CANAL_LOJA_ID,
+    CANAL_PROMOCOES_ID,
+    CANAL_VENDAS_ID,
+    CATEGORIA_LOJA_ID,
+)
 from ..loja.banco import PAGO, Loja
 from ..loja.caixa import Caixa
-from ..loja.cartoes import cartao_registro
+from ..loja.cartoes import cartao_comprovante, cartao_registro
 from ..loja.dinheiro import com_desconto, reais
 from ..loja.efi import PERMISSOES, EfiErro
 from ..loja.equipe import CARGO_CHEFE_VENDAS_ID, CARGO_VENDEDOR_ID, exigir_gestor
-from ..models import LojaPedido
+from ..models import LojaPagamento, LojaPedido
 from ..utils.componentes import responder
 from ..utils.envio import buscar_canal
 from . import storeclub
@@ -43,7 +50,7 @@ class StoreclubTestes(commands.Cog):
         )
         for canal_id, nome in (
             (CANAL_LOJA_ID, "vitrine"), (CANAL_VENDAS_ID, "registro de vendas"),
-            (CANAL_PROMOCOES_ID, "promoções"), (CANAL_AVALIACOES_ID, "avaliações"),
+            (CANAL_COMPROVANTES_ID, "comprovantes"), (CANAL_PROMOCOES_ID, "promoções"), (CANAL_AVALIACOES_ID, "avaliações"),
         ):
             canal = servidor.get_channel(canal_id)
             la = canal.permissions_for(eu) if canal else discord.Permissions.none()
@@ -51,10 +58,10 @@ class StoreclubTestes(commands.Cog):
             itens.append(
                 (certo, f"<#{canal_id}> ({nome}): **Ver canal**, **Enviar mensagens**, **Anexar arquivos** e **Ver histórico**.")
             )
-        vendas = servidor.get_channel(CANAL_VENDAS_ID)
-        if vendas is not None:
-            fechado = not vendas.permissions_for(servidor.default_role).view_channel
-            itens.append((fechado, f"<#{CANAL_VENDAS_ID}> fechado para os membros: lá aparecem cliente e valor."))
+        for canal_id in (CANAL_VENDAS_ID, CANAL_COMPROVANTES_ID):
+            if (canal := servidor.get_channel(canal_id)) is not None:
+                fechado = not canal.permissions_for(servidor.default_role).view_channel
+                itens.append((fechado, f"<#{canal_id}> fechado para os membros: lá aparecem cliente e valor."))
         itens.append(
             (isinstance(servidor.get_channel(CATEGORIA_LOJA_ID), discord.CategoryChannel), "Categoria da loja visível para mim.")
         )
@@ -114,22 +121,32 @@ class StoreclubTestes(commands.Cog):
     @commands.check(exigir_gestor)
     @commands.cooldown(1, 15.0, commands.BucketType.guild)
     async def teste_venda(self, ctx: commands.Context) -> None:
-        """Manda um registro de exemplo ao canal de vendas. Não entra na soma."""
+        """Manda um registro e um comprovante de exemplo aos canais deles. Não entra na soma."""
         agora = int(time.time())
         exemplo = LojaPedido(
             id=0, guild_id=ctx.guild.id, user_id=ctx.author.id, channel_id=0, produto="Cargo personalizado", detalhes="",
             preco=20_00, cupom="", desconto=0, valor=20_00, vendedor_id=ctx.author.id, status=PAGO, teste=True,
             criado_em=agora, encerrado_em=agora,
         )
-        destino = await buscar_canal(ctx.guild, CANAL_VENDAS_ID)
-        try:
-            if destino is None:
-                raise commands.ChannelNotFound(str(CANAL_VENDAS_ID))
-            await destino.send(view=cartao_registro(exemplo), allowed_mentions=SEM_MENCOES)
-        except (discord.HTTPException, commands.ChannelNotFound):
-            await responder(ctx, f"❌ Não consegui escrever em <#{CANAL_VENDAS_ID}>. Preciso de **Ver canal** e **Enviar mensagens**.")
-            return
-        await responder(ctx, f"✅ Registro de teste enviado em <#{CANAL_VENDAS_ID}>.")
+        pagamento = LojaPagamento(
+            pedido_id=0, txid="exemplo", valor=20_00, codigo="", estado="pago", gerado_por=ctx.author.id, criado_em=agora,
+            vence_em=agora, pago_em=agora, e2e="exemplo", devolvido=0,
+        )
+        linhas = []
+        for canal_id, nome, view in (
+            (CANAL_VENDAS_ID, "Registro", cartao_registro(exemplo)),
+            (CANAL_COMPROVANTES_ID, "Comprovante", cartao_comprovante(exemplo, pagamento, None)),
+        ):
+            destino = await buscar_canal(ctx.guild, canal_id)
+            try:
+                if destino is not None:
+                    await destino.send(view=view, allowed_mentions=SEM_MENCOES)
+                    linhas.append(f"✅ {nome} de teste enviado em <#{canal_id}>.")
+                    continue
+            except discord.HTTPException:
+                log.warning("Sem acesso ao canal %s", canal_id)
+            linhas.append(f"❌ {nome}: não consegui escrever em <#{canal_id}>. Preciso de **Ver canal** e **Enviar mensagens**.")
+        await responder(ctx, "\n".join(linhas))
 
     @commands.command(name="teste-pix")
     @commands.check(exigir_gestor)

@@ -4,6 +4,7 @@ import discord
 from discord.ext import commands
 
 from ..database import Database
+from ..textos import Mensagem, conferir, de_editar
 from ..utils.componentes import responder
 from . import boasvindas as cog_boasvindas
 from . import notificarbooster as cog_notificarbooster
@@ -46,27 +47,29 @@ class SetupCommands(commands.Cog):
     @commands.guild_only()
     @commands.has_guild_permissions(manage_guild=True)
     async def editar_texto_boasvindas(self, ctx: commands.Context, *, texto: str) -> None:
-        await self._salvar_texto(ctx, "welcome_template", texto, "boas-vindas")
+        await self._salvar_texto(ctx, cog_boasvindas.TEXTOS, texto)
 
     @commands.command(name="texto-saida")
     @commands.guild_only()
     @commands.has_guild_permissions(manage_guild=True)
     async def editar_texto_saida(self, ctx: commands.Context, *, texto: str) -> None:
-        await self._salvar_texto(ctx, "leave_template", texto, "saída")
+        await self._salvar_texto(ctx, cog_saida.TEXTOS, texto)
 
-    async def _salvar_texto(self, ctx: commands.Context, campo: str, texto: str, tipo: str) -> None:
-        if texto.strip().casefold() in {"padrão", "padrao"}:
-            await self.database.update_settings(ctx.guild.id, **{campo: ""})
-            await responder(ctx, f"Mensagem padrão de {tipo} restaurada.")
+    async def _salvar_texto(self, ctx: commands.Context, mensagem: Mensagem, texto: str) -> None:
+        """Atalho do !editar: muda só o corpo da mensagem e mantém o título."""
+        textos = self.database.textos
+        valor = "" if texto.strip().casefold() in {"padrão", "padrao"} else de_editar(ctx.guild, texto.strip())
+        valores = textos.de(ctx.guild.id, mensagem) | {"mensagem": valor}
+        try:
+            if len(valor) > mensagem.campos["mensagem"].maximo:
+                raise ValueError(f"O texto precisa ter no máximo {mensagem.campos['mensagem'].maximo} caracteres.")
+            conferir(mensagem, valores)
+        except ValueError as erro:
+            await responder(ctx, str(erro))
             return
-        if len(texto) > 1200:
-            await responder(ctx, "O texto precisa ter no máximo 1.200 caracteres.")
-            return
-        await self.database.update_settings(ctx.guild.id, **{campo: texto})
-        await responder(
-            ctx,
-            f"Texto de {tipo} salvo. Placeholders: `{{user}}`, `{{user_name}}`, `{{server}}`, `{{member_count}}`.",
-        )
+        await textos.salvar(ctx.guild.id, mensagem, valores)
+        feito = "salvo" if valor else "de volta ao original"
+        await responder(ctx, f"Texto de **{mensagem.nome}** {feito}. Para ver e mudar o título, use `{ctx.clean_prefix}editar`.")
 
     @commands.command(name="teste-boasvindas")
     @commands.guild_only()
@@ -125,10 +128,8 @@ class SetupCommands(commands.Cog):
             f"`{p}configurar-saida #canal` — escolhe o canal de saída\n"
             f"`{p}config-roxy` — mostra os canais e a contagem registrada\n\n"
             "**Mensagens**\n"
-            f"`{p}texto-boasvindas <texto>` — personaliza a entrada\n"
-            f"`{p}texto-saida <texto>` — personaliza a saída\n"
-            "-# Use `padrão` como texto para restaurar a mensagem original.\n"
-            "-# Campos: `{user}`, `{user_name}`, `{server}`, `{member_count}`.\n\n"
+            f"`{p}editar` — muda qualquer mensagem ou painel da Roxy, com prévia\n"
+            f"`{p}enquete` — cria uma enquete; `{p}encerrar-enquete` fecha antes da hora\n\n"
             "**Administração** (no canal da gerência)\n"
             f"`{p}protecao [avisar|automatico|desligada]` — spam, golpe e raid\n"
             f"`{p}protecao convites [bloquear|liberar]` — convites de outros servidores\n"
@@ -138,12 +139,15 @@ class SetupCommands(commands.Cog):
             f"`{p}configurar-registro #canal` — mensagens apagadas, punições e cargos\n\n"
             "**Boosters**\n"
             f"`{p}painel-vantagens` — envia ou atualiza o painel de vantagens\n\n"
+            "**Central de Suporte**\n"
+            f"`{p}painel-suporte` — publica ou atualiza a central\n"
+            f"`{p}editar-suporte` — textos e equipe de atendimento\n\n"
             "**Parcerias**\n"
             f"`{p}painel-parcerias` — envia ou atualiza o painel no canal de solicitação\n\n"
             "**Storeclub**\n"
             f"`{p}painel-storeclub` — envia ou atualiza a vitrine da loja\n"
             f"`{p}painel-cupons` — gestão de cupons e produtos (chefia de vendas)\n"
-            f"`{p}vendas [dias]`, `{p}pedido número` — resumo das vendas e situação de um pedido\n"
+            f"`{p}vendas [dias]`, `{p}pedido número`, `{p}comprovante número` — vendas, situação e comprovante\n"
             f"`{p}teste-loja`, `{p}teste-cupom código`, `{p}teste-venda`, `{p}teste-pix`, `{p}teste-pedido [cupom]`\n\n"
             "**Conversa** (no canal da gerência)\n"
             "Me chame pelo nome, me mencione ou responda uma mensagem minha.\n"

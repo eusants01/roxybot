@@ -62,6 +62,12 @@ class Caixa:
             consulta = select(LojaPagamento).where(LojaPagamento.pedido_id == pedido_id)
             return await sessao.scalar(consulta.order_by(LojaPagamento.id.desc()).limit(1))
 
+    async def paga(self, pedido_id: int) -> LojaPagamento | None:
+        """A cobrança que pagou o pedido, mesmo que exista outra mais nova."""
+        async with self.sessions() as sessao:
+            consulta = select(LojaPagamento).where(LojaPagamento.pedido_id == pedido_id, LojaPagamento.estado == PAGO)
+            return await sessao.scalar(consulta.order_by(LojaPagamento.id).limit(1))
+
     async def buscar(self, id_: int) -> LojaPagamento | None:
         async with self.sessions() as sessao:
             return await sessao.get(LojaPagamento, id_)

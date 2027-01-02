@@ -21,6 +21,23 @@ def criar_aviso(texto: str, *, titulo: str | None = None) -> discord.ui.LayoutVi
     return discord.ui.LayoutView(timeout=None).add_item(cartao)
 
 
+def criar_painel(
+    *blocos: str, imagem_url: str | None = None, descricao: str = "", cor: discord.Colour = COR_ROXY, botoes: Sequence = ()
+) -> discord.ui.LayoutView:
+    """O desenho de todos os painéis: banner, seções separadas por linhas e botões no fim. Bloco vazio não aparece."""
+    cartao = discord.ui.Container(accent_color=cor)
+    if imagem_url:
+        cartao.add_item(discord.ui.MediaGallery(discord.MediaGalleryItem(imagem_url, description=descricao or None)))
+    for posicao, bloco in enumerate(filter(None, blocos)):
+        if posicao:
+            cartao.add_item(discord.ui.Separator())
+        cartao.add_item(discord.ui.TextDisplay(bloco))
+    if botoes:
+        cartao.add_item(discord.ui.Separator())
+        cartao.add_item(discord.ui.ActionRow(*botoes))
+    return discord.ui.LayoutView(timeout=None).add_item(cartao)
+
+
 def criar_cartao_membro(
     *,
     titulo: str,

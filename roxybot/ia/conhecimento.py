@@ -20,7 +20,9 @@ MAX_FIGURINHAS = 15
 SEM_NOME = re.compile(r"emoji_?\d+|\d+", re.IGNORECASE)
 
 
-def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]], *, publico: bool = False) -> str:
+def montar(
+    servidor: discord.Guild, ensinamentos: list[tuple[int, str]], *, publico: bool = False, vantagens: dict[str, str] | None = None
+) -> str:
     """Fatos garantidos pelo código, emojis do servidor e o que os chefes ensinaram."""
     parcerias = (
         f"- Parcerias: informações em <#{CANAL_PARCERIAS_INFO_ID}> e pedidos em <#{CANAL_PARCERIAS_PEDIR_ID}>. "
@@ -43,7 +45,7 @@ def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]], *, publ
         + parcerias
         + f"- Você fica 24 horas na call <#{presenca.CANAL_VOZ_ID}>, sem ouvir nem falar.\n"
         "- Seus comandos estão em `!ajuda-roxy`. Os de configuração pedem Gerenciar Servidor.",
-        "# VANTAGENS DE APOIADOR (iguais às do painel)\n" + _vantagens(),
+        "# VANTAGENS DE APOIADOR (iguais às do painel)\n" + _vantagens(vantagens),
     ]
     if ensinamentos:
         partes.append(
@@ -70,9 +72,9 @@ def montar(servidor: discord.Guild, ensinamentos: list[tuple[int, str]], *, publ
     return "\n\n".join(partes)
 
 
-def _vantagens() -> str:
-    """Lê o próprio painel: mudou lá, ela já sabe."""
-    painel = vantagensbooster.criar_painel_vantagens("attachment://banner")
+def _vantagens(editados: dict[str, str] | None) -> str:
+    """Lê o próprio painel: mudou lá, ou com !editar, ela já sabe."""
+    painel = vantagensbooster.criar_painel_vantagens(None, editados)
     textos = [item.content for item in painel.walk_children() if isinstance(item, discord.ui.TextDisplay)]
     linhas = re.sub(r"<a?:\w+:\d+>", "-", "\n".join(textos[1:])).splitlines()
     return "\n".join(linha.strip() for linha in linhas)

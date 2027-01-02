@@ -8,7 +8,7 @@ from unittest.mock import AsyncMock
 
 import discord
 import httpx2 as httpx
-from base import CARGO_MOD, GERENCIA, NOVO, VENDAS, ServidorTest
+from base import CARGO_MOD, COMPROVANTES, GERENCIA, NOVO, VENDAS, ServidorTest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes
 from cryptography.hazmat.primitives.asymmetric import ec
@@ -160,7 +160,7 @@ class LojaBase(ServidorTest):
 
     def fechar_canais(self):
         """Como no servidor de verdade: os membros não veem os canais internos."""
-        for canal in (VENDAS, GERENCIA):
+        for canal in (VENDAS, GERENCIA, COMPROVANTES):
             negar = discord.PermissionOverwrite(view_channel=False)
             self.servidor.get_channel(canal)._overwrites = [
                 discord.abc._Overwrites({"id": 1, "type": 0, "allow": "0", "deny": str(negar.pair()[1].value)})

@@ -14,6 +14,7 @@ from roxybot.cogs import boasvindas, conversa, notificarbooster, parcerias, said
 from roxybot.database import Database
 from roxybot.equipe import (
     CANAL_AVALIACOES_ID,
+    CANAL_COMPROVANTES_ID,
     CANAL_GERENCIA_ID,
     CANAL_LOJA_ID,
     CANAL_PARCEIROS_ID,
@@ -22,6 +23,7 @@ from roxybot.equipe import (
     CANAL_PARCERIAS_SOLICITACOES_ID,
     CANAL_PARCERIAS_TEXTOS_ID,
     CANAL_PROMOCOES_ID,
+    CANAL_SUPORTE_ID,
     CANAL_VENDAS_ID,
     CRIADOR_ID,
 )
@@ -39,9 +41,10 @@ NOVO = 10**17 + 900_000
 INFORMACOES, SOLICITAR, PARCEIROS = CANAL_PARCERIAS_INFO_ID, CANAL_PARCERIAS_PEDIR_ID, CANAL_PARCEIROS_ID
 SOLICITACOES, TEXTOS = CANAL_PARCERIAS_SOLICITACOES_ID, CANAL_PARCERIAS_TEXTOS_ID
 VENDAS, LOJA, PROMOCOES, AVALIACOES = CANAL_VENDAS_ID, CANAL_LOJA_ID, CANAL_PROMOCOES_ID, CANAL_AVALIACOES_ID
+COMPROVANTES = CANAL_COMPROVANTES_ID
 CANAIS = (
     CHAT, IMPULSOS, VANTAGENS, GERENCIA, INFORMACOES, SOLICITAR, PARCEIROS, SOLICITACOES, TEXTOS, VENDAS, LOJA, PROMOCOES, AVALIACOES,
-    boasvindas.CANAL_ID, saida.CANAL_ID,
+    COMPROVANTES, boasvindas.CANAL_ID, saida.CANAL_ID, CANAL_SUPORTE_ID,
 )
 
 
@@ -67,6 +70,7 @@ class ServidorTest(IsolatedAsyncioTestCase):
         self.bot.http.get_message = self._buscar
         self.bot.http.logs_from = self._historico
         self.bot.http.edit_channel_permissions = AsyncMock()
+        self.bot.http.delete_message = AsyncMock()
         self.bot.http.create_channel = self._criar_canal
         self.criados = []
         busca = patch.object(discord.Guild, "query_members", AsyncMock(return_value=[]))
@@ -176,7 +180,8 @@ class ServidorTest(IsolatedAsyncioTestCase):
         await self.bot.process_commands(mensagem)
         await asyncio.sleep(0.05)
         for _, _, corpo, _ in self.enviadas:
-            self.assertTrue(corpo["flags"] & (1 << 15), "toda mensagem precisa usar Componentes V2")
+            # Enquete é a exceção: o Discord não aceita as duas coisas na mesma mensagem.
+            self.assertTrue("poll" in corpo or corpo["flags"] & (1 << 15), "toda mensagem precisa usar Componentes V2")
         return list(self.enviadas)
 
 
