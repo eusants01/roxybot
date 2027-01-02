@@ -8,7 +8,7 @@ from unittest import TestCase
 from unittest.mock import AsyncMock, Mock, patch
 
 import discord
-from base import CHAT, GERENCIA, INFORMACOES, SOLICITACOES, SOLICITAR, ServidorComIATest, chamada, erro
+from base import CHAT, GERENCIA, INFORMACOES, NOVO, SOLICITACOES, SOLICITAR, ServidorComIATest, chamada, erro
 from sqlalchemy.exc import OperationalError
 
 from roxybot.cogs import parcerias
@@ -18,7 +18,7 @@ from roxybot.parcerias.cartoes import cartao_equipe
 from roxybot.parcerias.convites import numero, verificar
 from roxybot.parcerias.propostas import APROVADA, ENCERRADA, EQUIPE, RECUSADA, TRIAGEM, dados_de
 
-TICKET = 10**17 + 900_000
+TICKET = NOVO
 DADOS = {
     "comunidade": "Clube dos *Gamers*", "link": "https://discord.gg/gamers", "porte": "2 mil",
     "proposta": "Divulgação mútua e campeonatos juntos todo mês.",
@@ -42,35 +42,12 @@ class ParceriasTest(ServidorComIATest):
         self.visitante = self.membro(77, "Lia")
         self.equipe = self.membro(78, "Ney")
         self.equipe._roles = self.dono._roles
-        self.bot.http.edit_channel_permissions = AsyncMock()
-        self.criados = []
-        self.bot.http.create_channel = self._criar_canal
         convites = patch.object(self.bot, "fetch_invite", AsyncMock(return_value=convite()))
         self.convites = convites.start()
         self.addCleanup(convites.stop)
         gestao = patch.object(parcerias, "e_equipe", lambda p: p.id in CHEFES or p.id == self.equipe.id)
         gestao.start()
         self.addCleanup(gestao.stop)
-
-    async def _criar_canal(self, servidor, tipo, *, reason=None, **opcoes):
-        dados = {"id": str(TICKET + len(self.criados)), "type": 0, "name": opcoes["name"], "position": 1}
-        dados |= {"permission_overwrites": opcoes["permission_overwrites"]}
-        self.criados.append(opcoes)
-        self.servidor._add_channel(discord.TextChannel(state=self.bot._connection, guild=self.servidor, data=dados))
-        return dados
-
-    def clique(self, quem):
-        interacao = Mock(user=quem, guild=self.servidor, channel=self.servidor.get_channel(SOLICITAR))
-        feito = []
-        interacao.response = Mock(send_message=AsyncMock(), send_modal=AsyncMock(), is_done=lambda: bool(feito))
-        interacao.response.defer = AsyncMock(side_effect=lambda **_: feito.append(1))
-        interacao.followup.send = AsyncMock()
-        return interacao
-
-    def dito(self, interacao):
-        """O que só a pessoa que clicou viu."""
-        chamadas = [*interacao.response.send_message.await_args_list, *interacao.followup.send.await_args_list]
-        return " ".join(str(c.kwargs["view"].to_components()) for c in chamadas)
 
     async def abrir(self, *respostas, quem=None, dados=DADOS):
         self.respostas = list(respostas)
@@ -90,9 +67,6 @@ class ParceriasTest(ServidorComIATest):
         mensagem.author = autor
         await self.parcerias.on_message(mensagem)
         self.assertEqual(self.respostas, [])
-
-    def em(self, canal, acao=None):
-        return [str(corpo["components"]) for a, c, corpo, _ in self.enviadas if c == canal and acao in (None, a)]
 
     async def test_painel_sai_mesmo_sem_o_banner(self):
         envios = await self.usar("!painel-parcerias")

@@ -38,8 +38,7 @@ class CartoesTest(IsolatedAsyncioTestCase):
             for id_ in (
                 boasvindas.CANAL_ID,
                 saida.CANAL_ID,
-                1588279249222242485,
-                1588279267639300108,
+                *(canal for canal, *_ in boasvindas.DESTAQUES),
             )
         }
         self.servidor.get_channel.side_effect = self.canais.get
@@ -67,7 +66,7 @@ class CartoesTest(IsolatedAsyncioTestCase):
         self.assertEqual(corpo["allowed_mentions"]["users"], [200])
         self.assertIn("<@200>", str(itens))
         self.assertEqual([i["type"] for i in itens], [12, 9, 14, 9, 9])
-        for secao, id_ in zip(itens[3:], (1588279249222242485, 1588279267639300108)):
+        for secao, id_ in zip(itens[3:], (canal for canal, *_ in boasvindas.DESTAQUES)):
             self.assertIn(f"<#{id_}>", secao["components"][0]["content"])
             self.assertEqual(secao["accessory"]["style"], discord.ButtonStyle.link.value)
             self.assertEqual(secao["accessory"]["url"], f"https://discord.com/channels/100/{id_}")

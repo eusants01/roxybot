@@ -2,7 +2,7 @@
 
 from base import CHAT, GERENCIA, IMPULSOS, VANTAGENS, ServidorTest
 
-from roxybot.cogs import boasvindas, saida
+from roxybot.cogs import boasvindas, saida, storeclub
 from roxybot.equipe import CRIADOR_ID
 from roxybot.utils.paineis_booster import BANNER_BOOSTERS
 
@@ -16,6 +16,7 @@ class ComandosTest(ServidorTest):
             "texto-saida": "padrão",
             "ficha": f"<@{CRIADOR_ID}>",
             "configurar-registro": f"<#{CHAT}>",
+            "teste-cupom": "STORECLUB5",
         }
         for comando in self.bot.commands:
             with self.subTest(comando.name):
@@ -28,7 +29,7 @@ class ComandosTest(ServidorTest):
 
     async def test_painel_tem_um_comando_e_nao_duplica(self):
         paineis = [c.name for c in self.bot.commands if "painel" in c.name]
-        self.assertCountEqual(paineis, ["painel-vantagens", "painel-parcerias"])
+        self.assertCountEqual(paineis, ["painel-vantagens", "painel-parcerias", "painel-storeclub", "painel-cupons"])
         for esperado in ("envia", "edita"):
             acao, canal, _, anexos = (await self.usar("!painel-vantagens"))[0]
             self.assertEqual((acao, canal, anexos), (esperado, VANTAGENS, ["boosters.jpg"]))
@@ -72,5 +73,5 @@ class ComandosTest(ServidorTest):
         self.assertIn("Aguarde", str((await self.usar("!painel-vantagens", espera=True))[0][2]))
 
     def test_banners_existem(self):
-        for banner in (boasvindas.BANNER, saida.BANNER, BANNER_BOOSTERS):
+        for banner in (boasvindas.BANNER, saida.BANNER, BANNER_BOOSTERS, storeclub.BANNER_STORECLUB):
             self.assertTrue(banner.is_file(), banner)

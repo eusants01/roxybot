@@ -16,8 +16,7 @@ Os textos personalizados continuam valendo. Para voltar aos textos desta versão
 | Uso | ID padrão | O que a Roxy faz |
 | --- | --- | --- |
 | Boas-vindas | `1400513168673079388` | Mostra o banner, o avatar e a saudação com menção ao novo membro. |
-| Sorteios | `1588279249222242485` | Apresenta os prêmios e prazos com o botão **Ver sorteios** nas boas-vindas. |
-| Eventos | `1588279267639300108` | Apresenta a agenda com o botão **Ver eventos** nas boas-vindas. |
+| Destaques das boas-vindas | `DESTAQUES` em `cogs/boasvindas.py` | Botões de Regras e Boosters no cartão de entrada. |
 | Saída | `1567222080393711616` | Mostra o banner e o nome de quem saiu, sem notificações. |
 | Call 24h | `1588289940846940270` | Entra com o microfone e o áudio desativados. |
 | Mural de impulsos | `1588246830645383360` | Mostra o banner e avisa cada novo impulso, também com o banner. |
@@ -28,6 +27,10 @@ Os textos personalizados continuam valendo. Para voltar aos textos desta versão
 | Solicitações de parceria | `1588453817316278304` | Interno. Recebe o cartão de cada proposta, os avisos e as conversas encerradas. |
 | Textos de parceria | `1588454337859026974` | Interno. Recebe cada texto e banner, para a equipe publicar ou pedir ajuste. |
 | Parceiros | `1588004802003083364` | Recebe a divulgação que a equipe liberou. |
+| Storeclub | `1588296527086878912` | Vitrine da loja. Os pedidos abrem na categoria `1588296145371791420`. |
+| Registro de vendas | `1588718524753379561` | Interno. Recebe cada venda, cancelamento e mudança de cupom ou produto. |
+| Promoções | `1588313446166953984` | Recebe um cupom só quando a chefia toca em **Divulgar cupom**. |
+| Avaliações | `1588313371500085359` | Recebe a nota e o comentário de quem comprou. |
 
 Os botões abrem os canais no Discord. Para cada destaque aparecer, o canal precisa existir no servidor. Dê aos novos membros acesso aos dois canais.
 
@@ -52,6 +55,7 @@ roxybot/
       saida.png
       boosters.jpg          # vantagens, mural e avisos de impulso
       parcerias.png         # painel de solicitação de parceria
+      storeclub.png         # vitrine da loja e pedidos
   roxybot/
     cogs/
       boasvindas.py         # saudação, sorteios e entradas
@@ -60,6 +64,7 @@ roxybot/
       vantagensbooster.py   # painel de benefícios dos dois níveis
       notificarbooster.py   # mural, avisos de impulso e teste
       parcerias.py          # painel, tickets, decisão da equipe e prazos
+      storeclub.py          # vitrine, pedidos, cupons, registro e testes da loja
       conversa.py           # quando ela responde, canais, chefes e teto de gasto
       moderacao.py          # pedidos, botões e fichas
       protecao.py           # spam, golpe e raid
@@ -72,6 +77,11 @@ roxybot/
       deteccao.py           # reconhece spam, golpe e raid
       casos.py              # medidas e histórico no banco
       cartoes.py            # cartões e botões
+    loja/
+      banco.py              # pedidos, cupons e produtos
+      cartoes.py            # cartões, botões e formulários
+      equipe.py             # cargos de vendas e quem administra
+      dinheiro.py           # leitura e conta dos valores
     parcerias/
       propostas.py          # dados e etapas no banco
       convites.py           # confere o convite no Discord
@@ -223,6 +233,32 @@ O painel e os cartões usam Componentes V2. A imagem precisa estar em `assets/ba
 Para personalizar o painel, edite o bloco `EDIÇÃO DO PAINEL DE PARCERIAS` no topo de `roxybot/cogs/parcerias.py`. Nele ficam `PAINEL_TITULO`, `PAINEL_SUBTITULO`, `PAINEL_BLOCOS` (cada item vira uma seção), `PAINEL_BOTAO_TEXTO`, `PAINEL_BOTAO_EMOJI` e `PAINEL_COR`. O nome do banner fica logo acima do bloco, e os canais ficam em `roxybot/equipe.py`.
 
 Sem o banner, o painel é publicado só com o texto e o comando avisa. Nesse caso, confirme que `assets/banners/parcerias.png` foi adicionado ao Git. Um arquivo que existe apenas no computador e aparece como não rastreado não chega ao Railway.
+
+## Storeclub
+
+`!painel-storeclub` publica ou atualiza a vitrine. Se o banner faltar no Git, o painel sai sem imagem e a resposta avisa. Os textos ficam no topo de `cogs/storeclub.py`.
+
+1. **Comprar** abre um formulário e cria um canal privado, visto por quem pediu, Vendedor, Chefe de Vendas, Sants, Queiroz e administradores. Cada pessoa tem um pedido aberto por vez.
+2. Um vendedor toca em **Assumir** e combina valor e pagamento. Depois de conferir o pagamento, **Confirmar compra** pede o valor e registra a venda.
+3. A pessoa pode avaliar a compra. **Apagar canal** só funciona depois do fim; a conversa fica salva em texto, sempre em um canal que o cliente não vê.
+
+Se ninguém assumir em 6 horas, a equipe é chamada mais uma vez. Canal apagado ou saída do servidor cancela o pedido e libera o cupom.
+
+| Comando | Quem usa | O que faz |
+| --- | --- | --- |
+| `!painel-storeclub` | Gerenciar Servidor ou chefia de vendas | Publica ou atualiza a vitrine e mostra o que falta |
+| `!painel-cupons` | Chefia de vendas | Painel para adicionar, remover e divulgar cupons, e para a lista de produtos. Use em um canal interno |
+| `!vendas [dias]` | Chefia de vendas | Total, vendedores, produtos e cupons do período |
+| `!teste-loja` | Chefia de vendas | Confere canais, permissões, cargos e banner |
+| `!teste-cupom CÓDIGO` | Chefia de vendas | Diz se o cupom funcionaria, sem gastar |
+| `!teste-venda` | Chefia de vendas | Envia um registro de exemplo |
+| `!teste-pedido [CÓDIGO]` | Chefia de vendas | Abre um pedido real marcado como teste: não chama a equipe, não soma nas vendas e devolve o cupom |
+
+Chefia de vendas é só Sants, Queiroz e o cargo `1588300683617116251`. Nem administradores entram, e a regra é conferida a cada clique.
+
+Cada cupom vale uma vez por pessoa. Ele pode ter limite total, validade e ser secreto (funciona, mas não aparece no botão **Cupom**). Adicionar de novo o mesmo código atualiza; remover e criar outra vez libera o uso para todos. Os descontos de Booster e Contribuidor Premium aparecem no pedido para o vendedor, sem entrar sozinhos na conta.
+
+Permissões: Gerenciar canais, Gerenciar cargos, Usar emojis externos e, se os cargos de vendas não forem mencionáveis, Mencionar everyone.
 
 ## Configurar no Discord
 

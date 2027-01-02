@@ -13,14 +13,19 @@ from openai import AsyncOpenAI
 from roxybot.cogs import boasvindas, conversa, notificarbooster, parcerias, saida, vantagensbooster
 from roxybot.database import Database
 from roxybot.equipe import (
+    CANAL_AVALIACOES_ID,
     CANAL_GERENCIA_ID,
+    CANAL_LOJA_ID,
     CANAL_PARCEIROS_ID,
     CANAL_PARCERIAS_INFO_ID,
     CANAL_PARCERIAS_PEDIR_ID,
     CANAL_PARCERIAS_SOLICITACOES_ID,
     CANAL_PARCERIAS_TEXTOS_ID,
+    CANAL_PROMOCOES_ID,
+    CANAL_VENDAS_ID,
     CRIADOR_ID,
 )
+from roxybot.loja.equipe import CARGO_CHEFE_VENDAS_ID, CARGO_VENDEDOR_ID
 from roxybot.main import RoxyBot
 
 CHAT = 10**17
@@ -29,9 +34,15 @@ VANTAGENS = vantagensbooster.CANAL_BENEFICIOS_ID
 GERENCIA = CANAL_GERENCIA_ID
 # Cargo 2 é o da Roxy (administradora) e o 3 é o de moderação (Castigar membros).
 CARGO_ROXY, CARGO_MOD = 2, 3
+# Canais que a Roxy cria durante o teste.
+NOVO = 10**17 + 900_000
 INFORMACOES, SOLICITAR, PARCEIROS = CANAL_PARCERIAS_INFO_ID, CANAL_PARCERIAS_PEDIR_ID, CANAL_PARCEIROS_ID
 SOLICITACOES, TEXTOS = CANAL_PARCERIAS_SOLICITACOES_ID, CANAL_PARCERIAS_TEXTOS_ID
-CANAIS = (CHAT, IMPULSOS, VANTAGENS, GERENCIA, INFORMACOES, SOLICITAR, PARCEIROS, SOLICITACOES, TEXTOS, boasvindas.CANAL_ID, saida.CANAL_ID)
+VENDAS, LOJA, PROMOCOES, AVALIACOES = CANAL_VENDAS_ID, CANAL_LOJA_ID, CANAL_PROMOCOES_ID, CANAL_AVALIACOES_ID
+CANAIS = (
+    CHAT, IMPULSOS, VANTAGENS, GERENCIA, INFORMACOES, SOLICITAR, PARCEIROS, SOLICITACOES, TEXTOS, VENDAS, LOJA, PROMOCOES, AVALIACOES,
+    boasvindas.CANAL_ID, saida.CANAL_ID,
+)
 
 
 def usuario(id_, nome):
@@ -55,6 +66,9 @@ class ServidorTest(IsolatedAsyncioTestCase):
         self.bot.http.edit_message = self._editar
         self.bot.http.get_message = self._buscar
         self.bot.http.logs_from = self._historico
+        self.bot.http.edit_channel_permissions = AsyncMock()
+        self.bot.http.create_channel = self._criar_canal
+        self.criados = []
         busca = patch.object(discord.Guild, "query_members", AsyncMock(return_value=[]))
         busca.start()
         self.addCleanup(busca.stop)
@@ -67,6 +81,8 @@ class ServidorTest(IsolatedAsyncioTestCase):
             cargo,
             cargo | {"id": str(CARGO_ROXY), "name": "Roxy", "permissions": "8", "position": 9},
             cargo | {"id": str(CARGO_MOD), "name": "Mod", "permissions": str(1 << 40), "position": 5},
+            cargo | {"id": str(CARGO_VENDEDOR_ID), "name": "Vendedor", "position": 3, "mentionable": True},
+            cargo | {"id": str(CARGO_CHEFE_VENDAS_ID), "name": "Chefe de Vendas", "position": 4, "mentionable": True},
         ]
         canais = [
             {"id": str(c), "type": 0, "name": "canal", "position": 0, "permission_overwrites": []}
@@ -79,6 +95,29 @@ class ServidorTest(IsolatedAsyncioTestCase):
         self.membro(99, "Roxy", cargos=(CARGO_ROXY,))
         self.dono = self.membro(CRIADOR_ID, "Sants")
         self.visitante = self.membro(6, "Ana")
+
+    async def _criar_canal(self, servidor, tipo, *, reason=None, **opcoes):
+        dados = {"id": str(NOVO + len(self.criados)), "type": 0, "name": opcoes["name"], "position": 1}
+        dados |= {"permission_overwrites": opcoes["permission_overwrites"]}
+        self.criados.append(opcoes)
+        self.servidor._add_channel(discord.TextChannel(state=self.bot._connection, guild=self.servidor, data=dados))
+        return dados
+
+    def clique(self, quem):
+        interacao = Mock(user=quem, guild=self.servidor)
+        feito = []
+        interacao.response = Mock(send_message=AsyncMock(), send_modal=AsyncMock(), is_done=lambda: bool(feito))
+        interacao.response.defer = AsyncMock(side_effect=lambda **_: feito.append(1))
+        interacao.followup.send = AsyncMock()
+        return interacao
+
+    def dito(self, interacao):
+        """O que só a pessoa que clicou viu."""
+        chamadas = [*interacao.response.send_message.await_args_list, *interacao.followup.send.await_args_list]
+        return " ".join(str(c.kwargs["view"].to_components()) for c in chamadas)
+
+    def em(self, canal, acao=None):
+        return [str(corpo["components"]) for a, c, corpo, _ in self.enviadas if c == canal and acao in (None, a)]
 
     def membro(self, id_, nome, impulso=None, cargos=()):
         dados = {"user": usuario(id_, nome), "roles": [str(cargo) for cargo in cargos], "joined_at": None, "flags": 0}

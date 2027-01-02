@@ -8,6 +8,7 @@ from discord.ext import commands
 
 from roxybot.cogs.presenca import FRASES, Presenca
 from roxybot.ia.memoria import Memoria
+from roxybot.loja.banco import Loja
 from roxybot.main import RoxyBot
 from roxybot.parcerias.propostas import Propostas
 
@@ -87,6 +88,9 @@ class PresencaTest(IsolatedAsyncioTestCase):
         abertas = patch.object(Propostas, "abertas", AsyncMock(return_value=[]))
         abertas.start()
         self.addCleanup(abertas.stop)
+        pedidos = patch.object(Loja, "abertos", AsyncMock(return_value=[]))
+        pedidos.start()
+        self.addCleanup(pedidos.stop)
         canais = patch.object(Memoria, "canais_publicos", AsyncMock(return_value={}))
         canais.start()
         self.addCleanup(canais.stop)
