@@ -17,7 +17,7 @@ from dataclasses import dataclass
 
 
 PAINEL = """\
-## <a:lucid_007:1588010275804684328> __Connect Club Suporte__
+## <a:lucid_007:1588010275804684328> __Suporte__ __da__ __Connect Club__
 Precisa de ajuda? Selecione o assunto abaixo e nossa equipe acompanhará sua solicitação em um canal reservado.
 
 **__CATEGORIAS__**
@@ -31,9 +31,9 @@ Precisa de ajuda? Selecione o assunto abaixo e nossa equipe acompanhará sua sol
 <a:lucidanimed:1588288345748938935> **Sábado** e **Domingo**: **11h às 18h**
 
 **__ANTES DE ABRIR__**
-<a:lucidanimed:1588288345748938935> **Informe os detalhes e anexe as provas necessárias.**
-<a:lucidanimed:1588288345748938935> **Não envie senhas, códigos de acesso ou dados bancários.**
-<a:lucidanimed:1588288345748938935> **Respeite as normas e aguarde o atendimento."""
+<a:lucidanimed:1588288345748938935> Informe os detalhes e anexe as provas necessárias.
+<a:lucidanimed:1588288345748938935> Não envie senhas, códigos de acesso ou dados bancários.
+<a:lucidanimed:1588288345748938935> Respeite as normas e aguarde o atendimento."""
 
 # Como cada assunto aparece na lista. Usa {icone}, {nome} e {descricao}.
 PAINEL_LINHA = "> `{icone}` **{nome}** — {descricao}."
